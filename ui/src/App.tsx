@@ -189,11 +189,16 @@ function Board() {
                   <div>
                     {t.priority != null && <span className={`prio p${t.priority}`}>P{t.priority}</span>}{" "}
                     {t.item_type && <span className="badge type">{t.item_type}</span>}{" "}
-                    <span className={`badge ${t.source}`}>
+                    <span
+                      className={`badge ${t.source}`}
+                      title={t.url ? "Open in Azure DevOps" : undefined}
+                      style={t.url ? { cursor: "pointer" } : undefined}
+                      onClick={() => t.url && openUrl(t.url)}
+                    >
                       {t.source === "azure" ? `#${t.azure_id}` : "local"}
                     </span>{" "}
                     {t.url ? (
-                      <a href="#" onClick={(e) => (e.preventDefault(), openUrl(t.url!))}>
+                      <a href="#" title="Open in Azure DevOps" onClick={(e) => (e.preventDefault(), openUrl(t.url!))}>
                         {t.title}
                       </a>
                     ) : (

@@ -93,11 +93,17 @@ pub fn parse_item(
 ) -> Option<AzureItem> {
     let id = w["id"].as_i64()?;
     let f = &w["fields"];
+    let project = f["System.TeamProject"].as_str().unwrap_or("").replace(' ', "%20");
+    let url = if project.is_empty() {
+        format!("https://dev.azure.com/{org}/_workitems/edit/{id}")
+    } else {
+        format!("https://dev.azure.com/{org}/{project}/_workitems/edit/{id}")
+    };
     Some(AzureItem {
         id,
         title: f["System.Title"].as_str()?.to_string(),
         state: f["System.State"].as_str().unwrap_or("").to_string(),
-        url: format!("https://dev.azure.com/{}/_workitems/edit/{}", org, id),
+        url,
         item_type: f["System.WorkItemType"].as_str().unwrap_or("").to_string(),
         priority: f["Microsoft.VSTS.Common.Priority"].as_i64(),
         rank: f["Microsoft.VSTS.Common.StackRank"]
@@ -309,13 +315,13 @@ mod tests {
     #[test]
     fn parses_item() {
         let w = json!({"id": 1, "fields": {
-            "System.Title": "T", "System.State": "Active", "System.WorkItemType": "Task",
+            "System.Title": "T", "System.State": "Active", "System.TeamProject": "My Proj", "System.WorkItemType": "Task",
             "Microsoft.VSTS.Common.Priority": 2, "Microsoft.VSTS.Common.StackRank": 5.5,
             "System.Parent": 9}});
         let mut a = HashMap::new();
         a.insert(9, Ancestor { title: "Story".into(), parent: None });
         let it = parse_item("org", &w, &a).unwrap();
-        assert_eq!(it.url, "https://dev.azure.com/org/_workitems/edit/1");
+        assert_eq!(it.url, "https://dev.azure.com/org/My%20Proj/_workitems/edit/1");
         assert_eq!(it.priority, Some(2));
         assert_eq!(it.rank, Some(5.5));
         assert_eq!(it.context, "Story");
