@@ -190,3 +190,8 @@ button.round:hover { background: #3a82d6; }
 .slot h4 { justify-content: flex-start; }
 
 .plan-pick form.inline.plan-add input { width: auto; flex: 1; min-width: 0; }
+
+.duration { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.duration .chip { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.duration .chip.on { background: var(--accent, #4f8cff); color: #fff; }
+form.inline .duration input.dur-input { width: 64px; min-width: 0; text-align: center; }
