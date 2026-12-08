@@ -16,18 +16,21 @@ import {
   StickyNote,
   Timer,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import { api, fmt, StateDef, Task } from "./api";
 import { useCurrent } from "./Compact";
 import { CalendarRecap } from "./CalendarRecap";
 import { Settings } from "./Settings";
+import { Team } from "./Team";
 import { CATEGORY_ORDER, categoryOf, LOCAL_STATES } from "./state";
 
-type Tab = "board" | "recap" | "settings";
+type Tab = "board" | "team" | "recap" | "settings";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "board", label: "Board", icon: <KanbanSquare size={15} /> },
+  { id: "team", label: "Team", icon: <Users size={15} /> },
   { id: "recap", label: "Recap", icon: <CalendarDays size={15} /> },
   { id: "settings", label: "Settings", icon: <SettingsIcon size={15} /> },
 ];
@@ -38,14 +41,12 @@ export function Main() {
     <div className="main">
       <TitleBar tab={tab} setTab={setTab} />
       {tab === "board" && <Board />}
+      {tab === "team" && <Team />}
       {tab === "recap" && <CalendarRecap />}
       {tab === "settings" && <Settings />}
     </div>
   );
 }
-
-const localKey = (s: string) => `local:${s}`;
-const isLocalKey = (k: string) => k.startsWith("local:");
 
 function categoryRank(c: string | undefined) {
   const i = CATEGORY_ORDER.indexOf(c ?? "");
@@ -59,36 +60,42 @@ interface Column {
   tasks: Task[];
 }
 
-/** Local lane first (To Do / Doing / Done), then Azure columns by category and state order. */
+/** Columns follow the Azure workflow (category, then state order); local tasks join the column of their category. */
 function columnsOf(tasks: Task[], defs: StateDef[]): Column[] {
-  const local: Column[] = LOCAL_STATES.map((s) => ({
-    key: localKey(s),
-    title: s,
-    category: categoryOf({ source: "local", state: s } as Task, defs),
-    tasks: tasks.filter((t) => t.source === "local" && (t.state ?? "To Do") === s),
-  }));
-
   const rank = new Map<string, [number, number, string]>();
   for (const d of defs) {
     const r: [number, number, string] = [categoryRank(d.category), d.ord, d.category];
     const old = rank.get(d.name);
     if (!old || r[0] < old[0] || (r[0] === old[0] && r[1] < old[1])) rank.set(d.name, r);
   }
-  const map = new Map<string, Task[]>();
-  for (const d of rank.keys()) map.set(d, []);
-  for (const t of tasks.filter((x) => x.source === "azure")) {
-    const col = t.state || "Unknown";
+  const names = [...rank.keys()].sort(
+    (a, b) => rank.get(a)![0] - rank.get(b)![0] || rank.get(a)![1] - rank.get(b)![1] || a.localeCompare(b),
+  );
+  const firstOf = (cat: string) => names.find((n) => rank.get(n)![2] === cat);
+  const map = new Map<string, Task[]>(names.map((n) => [n, []]));
+  for (const t of tasks) {
+    let col = t.state || "Unknown";
+    if (t.source === "local") {
+      const cat = categoryOf(t, defs);
+      col = (cat && firstOf(cat)) || localFallback(cat);
+    }
     map.set(col, [...(map.get(col) ?? []), t]);
   }
-  const azure: Column[] = [...map.entries()]
-    .map(([name, ts]) => ({ key: name, title: name, category: rank.get(name)?.[2], tasks: ts }))
+  return [...map.entries()]
+    .map(([name, ts]) => ({ key: name, title: name, category: rank.get(name)?.[2] ?? localCat[name], tasks: ts }))
     .sort((a, b) => {
-      const ka = rank.get(a.key) ?? [CATEGORY_ORDER.length, 0];
-      const kb = rank.get(b.key) ?? [CATEGORY_ORDER.length, 0];
+      const ka = rank.get(a.key) ?? [categoryRank(localCat[a.key]), 0];
+      const kb = rank.get(b.key) ?? [categoryRank(localCat[b.key]), 0];
       return ka[0] - kb[0] || ka[1] - kb[1] || a.title.localeCompare(b.title);
     });
-  return [...local, ...azure];
 }
+
+// Before any Azure sync there are no known states: fall back to the local names.
+const localCat: Record<string, string> = { "To Do": "Proposed", Doing: "InProgress", Done: "Completed" };
+const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) => c === cat)?.[0] ?? "To Do";
+
+/** Local status matching the category of the column a card is dropped on. */
+const localStateFor = (cat?: string) => localFallback(cat);
 
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const w = getCurrentWindow();
@@ -225,19 +232,18 @@ function Board() {
         {columnsOf(tasks, defs).map((col) => (
           <div
             key={col.key}
-            className={`column cat-${col.category ?? "Unknown"} ${isLocalKey(col.key) ? "local-col" : ""} ${over === col.key ? "over" : ""}`}
+            className={`column cat-${col.category ?? "Unknown"} ${over === col.key ? "over" : ""}`}
             onDragOver={(e) => (e.preventDefault(), setOver(col.key))}
             onDragLeave={() => setOver(null)}
             onDrop={(e) => {
               e.preventDefault();
               setOver(null);
               const t = tasks.find((x) => x.id === Number(e.dataTransfer.getData("text/plain")));
-              if (!t || isLocalKey(col.key) !== (t.source === "local")) return;
-              move(t.id, col.title);
+              if (!t) return;
+              move(t.id, t.source === "local" ? localStateFor(col.category) : col.title);
             }}
           >
             <h4>
-              {isLocalKey(col.key) && <StickyNote size={13} />}
               {col.title} <small>{col.tasks.length}</small>
             </h4>
             <div className="cards">
