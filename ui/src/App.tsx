@@ -65,7 +65,10 @@ interface Column {
 /** Columns follow the Azure workflow (category, then state order); local tasks join the column of their category. */
 function columnsOf(tasks: Task[], defs: StateDef[]): Column[] {
   const rank = new Map<string, [number, number, string]>();
+  // Only the workflows of the item types actually on the board (searched tickets may add others).
+  const types = new Set(tasks.map((t) => t.item_type).filter(Boolean));
   for (const d of defs) {
+    if (types.size && !types.has(d.item_type)) continue;
     const r: [number, number, string] = [categoryRank(d.category), d.ord, d.category];
     const old = rank.get(d.name);
     if (!old || r[0] < old[0] || (r[0] === old[0] && r[1] < old[1])) rank.set(d.name, r);
@@ -149,6 +152,7 @@ function Board() {
   const [planDate, setPlanDate] = useState(todayStr());
   const [logDate, setLogDate] = useState(todayStr());
   const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
+  const [pushAsk, setPushAsk] = useState<number | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
   const cur = useCurrent();
 
@@ -205,7 +209,18 @@ function Board() {
   const move = (id: number, state: string) => {
     const t = tasks.find((x) => x.id === id);
     if (!t || t.state === state) return;
-    run(() => api.moveTask(id, state), () => `Moved ${t.source === "azure" ? `#${t.azure_id}` : "task"} to ${state}`);
+    const leaving = t.source === "azure" && category(t) === "InProgress";
+    const target = defs.find((d) => d.item_type === t.item_type && d.name === state)?.category;
+    run(
+      async () => {
+        await api.moveTask(id, state);
+        // Leaving "in progress": offer to push the tracked time so it doesn't stay behind.
+        if (leaving && target && target !== "InProgress" && target !== "Proposed" && t.total_seconds - t.pushed_seconds >= 36) {
+          setPushAsk(t.id);
+        }
+      },
+      () => `Moved ${t.source === "azure" ? `#${t.azure_id}` : "task"} to ${state}`,
+    );
   };
 
   return (
@@ -433,6 +448,31 @@ function Board() {
           </form>
         </div>
       )}
+      {pushAsk !== null && (() => {
+        const t = tasks.find((x) => x.id === pushAsk);
+        if (!t) return null;
+        return (
+          <div className="overlay" onMouseDown={() => setPushAsk(null)}>
+            <div className="dialog" onMouseDown={(ev) => ev.stopPropagation()}>
+              <h4>Push time to Azure?</h4>
+              <small className="muted">
+                #{t.azure_id} {t.title}
+              </small>
+              <p>{fmt(t.total_seconds - t.pushed_seconds)} not pushed yet to CompletedWork.</p>
+              <div className="row actions">
+                <button onClick={() => setPushAsk(null)}>Later</button>
+                <button
+                  className="primary"
+                  autoFocus
+                  onClick={() => (setPushAsk(null), run(() => api.pushTime(t.id), (h) => `Pushed ${h}h to #${t.azure_id}`))}
+                >
+                  Push
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }
