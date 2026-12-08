@@ -143,9 +143,6 @@ function Board() {
   const [busy, setBusy] = useState(false);
   const [logging, setLogging] = useState<number | null>(null);
   const [minutes, setMinutes] = useState("30");
-  useEffect(() => {
-    api.getConfig().then((c) => setClosed(c.closed_days));
-  }, []);
   const cur = useCurrent();
 
   const refresh = useCallback(() => {
@@ -168,6 +165,15 @@ function Board() {
     await refresh();
     setBusy(false);
   };
+
+  // Sync from Azure every time the Board is shown (the tab remounts), once Azure is configured.
+  useEffect(() => {
+    api.getConfig().then((c) => {
+      setClosed(c.closed_days);
+      if (c.has_pat && c.org && c.project) run(api.syncAzure, (n) => `Synced ${n} work items`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const category = (t: Task) => categoryOf(t, defs);
   const move = (id: number, state: string) => {
