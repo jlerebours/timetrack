@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { api, dayRange, fmt, Meeting, Recap } from "./api";
+import { api, DayEntry, dayRange, fmt, Meeting, Recap } from "./api";
+import { Timeline } from "./Timeline";
 import { StateBadge, useStateDefs } from "./state";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -44,6 +45,7 @@ export function CalendarRecap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month]);
 
+  const [entries, setEntries] = useState<DayEntry[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -74,7 +76,10 @@ export function CalendarRecap() {
 
   useEffect(() => {
     const [from, to] = dayRange(selected);
-    const load = () => api.recap(from, to).then(setRecap).catch(() => {});
+    const load = () => {
+      api.dayEntries(from, to).then(setEntries).catch(() => {});
+      return api.recap(from, to).then(setRecap).catch(() => {});
+    };
     load();
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
@@ -152,6 +157,7 @@ export function CalendarRecap() {
             </div>
           </div>
         )}
+        <Timeline dayFrom={dayFrom} meetings={meetings} entries={entries} />
         <h4 className="meetings-head">
           Meetings
           <button className="icon" title="Refresh calendar" disabled={syncing} onClick={() => loadMeetings(true)}>

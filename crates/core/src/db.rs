@@ -40,6 +40,14 @@ pub struct Recap {
     pub total_seconds: i64,
 }
 
+/// One tracked interval, clipped to the requested window (running entries end at `now`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DayEntry {
+    pub task: Task,
+    pub start: i64,
+    pub end: i64,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AzureItem {
     pub id: i64,
@@ -299,6 +307,21 @@ impl Db {
         Ok(Recap { items, total_seconds: total })
     }
 
+    pub fn day_entries(&self, from: i64, to: i64, now: i64) -> Result<Vec<DayEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT task_id, MAX(started_at, ?1), MIN(COALESCE(ended_at, ?3), ?2)
+             FROM time_entry
+             WHERE started_at < ?2 AND COALESCE(ended_at, ?3) > ?1
+             ORDER BY started_at",
+        )?;
+        let rows: Vec<(i64, i64, i64)> = stmt
+            .query_map(params![from, to, now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        rows.into_iter()
+            .map(|(id, start, end)| Ok(DayEntry { task: self.get_task(id)?, start, end }))
+            .collect()
+    }
+
     pub fn replace_states(&self, item_type: &str, states: &[StateDef]) -> Result<()> {
         self.conn
             .execute("DELETE FROM state_def WHERE item_type = ?1", [item_type])?;
@@ -513,5 +536,16 @@ mod tests {
     fn empty_title_rejected() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.create_local_task("  ").is_err());
+    }
+
+    #[test]
+    fn day_entries_are_clipped_and_ordered() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db.create_local_task("x").unwrap().id;
+        db.start_timer(id, 100).unwrap();
+        db.stop_timer(200).unwrap();
+        db.start_timer(id, 300).unwrap();
+        let e = db.day_entries(150, 1000, 400).unwrap();
+        assert_eq!(e.iter().map(|x| (x.start, x.end)).collect::<Vec<_>>(), vec![(150, 200), (300, 400)]);
     }
 }
