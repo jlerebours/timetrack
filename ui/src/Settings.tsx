@@ -121,7 +121,7 @@ export function Settings() {
         placeholder="DevOps"
         onChange={(e) => setCfg({ ...cfg, team_epic: e.target.value })}
       />{" "}
-      <button onClick={() => test("epic", async () => `${(await api.teamItems()).length} open tickets found`)}>
+      <button onClick={() => test("epic", async () => `${(await api.teamItems()).items.length} open tickets found`)}>
         <Plug size={14} /> Test epic
       </button>{" "}
       {result("epic")}

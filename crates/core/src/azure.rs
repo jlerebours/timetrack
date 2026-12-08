@@ -23,6 +23,19 @@ pub struct TeamItem {
     pub assignee_id: Option<String>,
 }
 
+/// Open tickets to dispatch, plus everyone assigned anywhere under the Epic (closed tickets included).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TeamData {
+    pub items: Vec<TeamItem>,
+    pub people: Vec<Person>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Person {
+    pub name: String,
+    pub email: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Ancestor {
     pub title: String,
@@ -253,7 +266,7 @@ impl Client {
     }
 
     /// Open terminal items under the epic titled `epic_title` (any assignee), to dispatch to the team.
-    pub fn fetch_team(&self, epic_title: &str, hidden: &[String]) -> Result<Vec<TeamItem>> {
+    pub fn fetch_team(&self, epic_title: &str, hidden: &[String]) -> Result<TeamData> {
         let post = |q: String| -> Result<Value> {
             json_body(
                 ureq::post(&format!("{}/{}/_apis/wit/wiql?{API}", self.base(), self.project))
@@ -296,17 +309,27 @@ impl Client {
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|i| !epics.contains(i));
-        let leaves: Vec<Value> = self
-            .get_items(&ids, "$expand=relations")?
+        let all_leaves: Vec<Value> = self.get_items(&ids, "$expand=relations")?.into_iter().filter(is_leaf).collect();
+        let mut people: Vec<Person> = Vec::new();
+        for w in &all_leaves {
+            let who = &w["fields"]["System.AssignedTo"];
+            if let Some(email) = who["uniqueName"].as_str() {
+                if !people.iter().any(|p| p.email.eq_ignore_ascii_case(email)) {
+                    let name = who["displayName"].as_str().unwrap_or(email);
+                    people.push(Person { name: name.into(), email: email.into() });
+                }
+            }
+        }
+        people.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let leaves: Vec<Value> = all_leaves
             .into_iter()
-            .filter(is_leaf)
             .filter(|w| {
                 let st = w["fields"]["System.State"].as_str().unwrap_or("");
                 !hidden.iter().any(|h| h == st)
             })
             .collect();
         let ancestors = self.load_ancestors(&leaves)?;
-        Ok(leaves
+        let items = leaves
             .iter()
             .filter_map(|w| {
                 let item = parse_item(&self.org, w, &ancestors)?;
@@ -317,7 +340,8 @@ impl Client {
                     assignee_id: who["uniqueName"].as_str().map(String::from),
                 })
             })
-            .collect())
+            .collect();
+        Ok(TeamData { items, people })
     }
 
     /// Verifies the PAT and the project; returns a human-readable summary.

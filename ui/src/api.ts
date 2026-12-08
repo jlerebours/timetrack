@@ -47,6 +47,10 @@ export interface Meeting {
   start: number;
   end: number;
 }
+export interface TeamData {
+  items: TeamItem[];
+  people: { name: string; email: string }[];
+}
 export interface TeamItem {
   id: number;
   title: string;
@@ -66,7 +70,7 @@ export const api = {
   setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
   setTeamMembers: (members: string) => invoke<void>("set_team_members", { members }),
   setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
-  teamItems: () => invoke<TeamItem[]>("team_items"),
+  teamItems: () => invoke<TeamData>("team_items"),
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
   saveIcs: (url: string) => invoke<void>("save_ics", { url }),
   meetings: (from: number, to: number, force = false) =>

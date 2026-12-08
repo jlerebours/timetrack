@@ -69,6 +69,7 @@ interface Pending {
 
 export function Team() {
   const [items, setItems] = useState<TeamItem[]>([]);
+  const [known, setKnown] = useState<Member[]>([]);
   const [epic, setEpic] = useState("DevOps");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -78,13 +79,19 @@ export function Team() {
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
 
+  const reload = async () => {
+    const d = await api.teamItems();
+    setItems(d.items);
+    setKnown(d.people);
+  };
+
   const load = async () => {
     setBusy(true);
     try {
       const cfg = await api.getConfig();
       setEpic(cfg.team_epic);
       setMembers(parseMembers(cfg.team_members));
-      setItems(await api.teamItems());
+      await reload();
       setMsg("");
     } catch (e) {
       setMsg(String(e));
@@ -95,21 +102,19 @@ export function Team() {
     load();
   }, []);
 
-  // Configured team first, then anyone already assigned on the Epic.
+  // Configured team first, then anyone assigned on the Epic, closed tickets included.
   const people = useMemo(() => {
     const m = new Map<string, Member>();
     for (const x of members) m.set(x.email.toLowerCase(), x);
-    for (const i of items)
-      if (i.assignee_id && !m.has(i.assignee_id.toLowerCase()))
-        m.set(i.assignee_id.toLowerCase(), { name: i.assignee ?? i.assignee_id, email: i.assignee_id });
+    for (const p of known) if (!m.has(p.email.toLowerCase())) m.set(p.email.toLowerCase(), p);
     return [...m.values()];
-  }, [items, members]);
+  }, [known, members]);
 
   const commit = async (id: number, target: string | null) => {
     setBusy(true);
     try {
       await api.assignItem(id, target);
-      setItems(await api.teamItems());
+      await reload();
       setMsg("");
     } catch (e) {
       setMsg(String(e));

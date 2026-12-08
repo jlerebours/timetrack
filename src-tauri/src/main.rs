@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent};
-use timetrack_core::azure::{Client, TeamItem};
+use timetrack_core::azure::{Client, TeamData};
 use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 
 struct AppState {
@@ -160,7 +160,7 @@ fn set_team_epic(state: State<AppState>, title: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
-async fn team_items(app: AppHandle) -> CmdResult<Vec<TeamItem>> {
+async fn team_items(app: AppHandle) -> CmdResult<TeamData> {
     let (client, epic, hidden) = {
         let state = app.state::<AppState>();
         let db = state.db.lock().map_err(e)?;
