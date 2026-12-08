@@ -121,6 +121,7 @@ struct Config {
     team_epic: String,
     team_members: String,
     has_ics: bool,
+    timezone: String,
 }
 
 fn client(db: &Db) -> CmdResult<Client> {
@@ -201,6 +202,55 @@ fn set_closed_days(state: State<AppState>, days: u32) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn set_timezone(state: State<AppState>, tz: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_setting("timezone", tz.trim()).map_err(e)
+}
+
+/// Searches Azure for any ticket (any state) and stores the results off-board so they can be planned or logged.
+#[tauri::command]
+async fn search_azure(app: AppHandle, query: String) -> CmdResult<Vec<Task>> {
+    let client = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        client(&db)?
+    };
+    let (items, states) = tauri::async_runtime::spawn_blocking(move || {
+        let items = client.search(&query)?;
+        let mut types: Vec<String> = items.iter().map(|i| i.item_type.clone()).collect();
+        types.sort();
+        types.dedup();
+        Ok::<_, timetrack_core::Error>((items, (client, types)))
+    })
+    .await
+    .map_err(e)?
+    .map_err(e)?;
+    let (client, types) = states;
+    let missing: Vec<String> = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        types
+            .into_iter()
+            .filter(|t| !t.is_empty() && !db.has_states_for(t).unwrap_or(true))
+            .collect()
+    };
+    let fetched = tauri::async_runtime::spawn_blocking(move || {
+        missing
+            .into_iter()
+            .map(|t| client.fetch_states(&t).map(|d| (t, d)))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(e)?
+    .map_err(e)?;
+    let state = app.state::<AppState>();
+    let db = state.db.lock().map_err(e)?;
+    for (t, defs) in &fetched {
+        db.replace_states(t, defs).map_err(e)?;
+    }
+    items.iter().map(|i| db.adopt_azure_task(i).map_err(e)).collect()
+}
+
+#[tauri::command]
 fn get_config(state: State<AppState>) -> CmdResult<Config> {
     let db = state.db.lock().map_err(e)?;
     Ok(Config {
@@ -211,6 +261,7 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         team_epic: team_epic_of(&db),
         team_members: db.get_setting("team_members").map_err(e)?.unwrap_or_default(),
         has_ics: get_ics_url().is_some(),
+        timezone: db.get_setting("timezone").map_err(e)?.unwrap_or_default(),
     })
 }
 
@@ -493,6 +544,8 @@ fn main() {
             get_config,
             save_config,
             set_closed_days,
+            set_timezone,
+            search_azure,
             set_team_epic,
             set_team_members,
             save_ics,

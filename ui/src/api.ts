@@ -48,6 +48,7 @@ export interface Config {
   project: string;
   has_pat: boolean;
   closed_days: number;
+  timezone: string;
   team_epic: string;
   team_members: string;
   has_ics: boolean;
@@ -77,6 +78,8 @@ export const api = {
   getConfig: () => invoke<Config>("get_config"),
   saveConfig: (org: string, project: string, pat: string | null) =>
     invoke<void>("save_config", { org, project, pat }),
+  setTimezone: (tz: string) => invoke<void>("set_timezone", { tz }),
+  searchAzure: (query: string) => invoke<Task[]>("search_azure", { query }),
   setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
   setTeamMembers: (members: string) => invoke<void>("set_team_members", { members }),
   setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
@@ -124,26 +127,74 @@ export function fmt(seconds: number): string {
 }
 
 /** Local-day boundaries [from, to) as unix seconds for a YYYY-MM-DD string. */
+let zone: string | undefined;
+
+/** Time zone used for days, half-days and clocks; empty = the system one. */
+export function setTimezone(tz: string) {
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: tz || undefined });
+    zone = tz || undefined;
+  } catch {
+    zone = undefined;
+  }
+}
+
+export const loadTimezone = () =>
+  api.getConfig().then((c) => setTimezone(c.timezone)).catch(() => {});
+
+function wall(ts: number) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+      .formatToParts(new Date(ts * 1000))
+      .map((x) => [x.type, Number(x.value)]),
+  );
+  return p as Record<"year" | "month" | "day" | "hour" | "minute" | "second", number>;
+}
+
+/** Unix time of a wall-clock moment in the configured zone (month is 1-based; overflowing days roll over). */
+function zoned(y: number, m: number, d: number, h = 0): number {
+  const guess = Date.UTC(y, m - 1, d, h) / 1000;
+  let ts = guess;
+  for (let i = 0; i < 2; i++) {
+    const w = wall(ts);
+    ts -= Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second) / 1000 - guess;
+  }
+  return ts;
+}
+
 export function dayRange(date: string): [number, number] {
   const [y, m, d] = date.split("-").map(Number);
-  const from = new Date(y, m - 1, d).getTime() / 1000;
-  const to = new Date(y, m - 1, d + 1).getTime() / 1000;
-  return [from, to];
+  return [zoned(y, m, d), zoned(y, m, d + 1)];
 }
 
 export function todayStr(): string {
-  const n = new Date();
+  const w = wall(Date.now() / 1000);
   const pad = (v: number) => String(v).padStart(2, "0");
-  return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
+  return `${w.year}-${pad(w.month)}-${pad(w.day)}`;
 }
 
-/** Half-day of a timestamp: before 13:00 local time is the morning. */
+/** Half-day of a timestamp: before 13:00 is the morning. */
 export function slotOf(ts: number): Slot {
-  return new Date(ts * 1000).getHours() < 13 ? "AM" : "PM";
+  return wall(ts).hour < 13 ? "AM" : "PM";
 }
 
-/** Nominal start of a half-day (09:00 or 14:00 local) for entries logged without a real time. */
+export const currentSlot = (): Slot => slotOf(Date.now() / 1000);
+
+/** Nominal start of a half-day (09:00 or 14:00) for entries logged without a real time. */
 export function slotStart(date: string, slot: Slot): number {
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d, slot === "AM" ? 9 : 14).getTime() / 1000;
+  return zoned(y, m, d, slot === "AM" ? 9 : 14);
+}
+
+export function clock(ts: number): string {
+  return new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: zone });
 }

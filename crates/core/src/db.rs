@@ -249,6 +249,31 @@ impl Db {
         Ok(())
     }
 
+    /// Stores a searched ticket (kept off the board) so time can be logged or planned on it.
+    /// A ticket already known keeps its board state; its title and state are refreshed.
+    pub fn adopt_azure_task(&self, it: &AzureItem) -> Result<Task> {
+        self.conn.execute(
+            "INSERT INTO task (source, azure_id, title, state, url, item_type, priority, rank, context, archived)
+             VALUES ('azure', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)
+             ON CONFLICT(azure_id) DO UPDATE SET
+                 title = excluded.title, state = excluded.state, url = excluded.url,
+                 item_type = excluded.item_type, context = excluded.context",
+            params![it.id, it.title, it.state, it.url, it.item_type, it.priority, it.rank, it.context],
+        )?;
+        let id: i64 = self
+            .conn
+            .query_row("SELECT id FROM task WHERE azure_id = ?1", [it.id], |r| r.get(0))?;
+        self.get_task(id)
+    }
+
+    pub fn has_states_for(&self, item_type: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM state_def WHERE item_type = ?1 LIMIT 1", [item_type], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     pub fn get_task(&self, id: i64) -> Result<Task> {
         Ok(self.conn.query_row(
             &format!("SELECT {TASK_COLS} FROM task t WHERE t.id = ?1"),

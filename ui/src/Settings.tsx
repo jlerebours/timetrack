@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Plug, X } from "lucide-react";
-import { api, Config } from "./api";
+import { api, Config, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "" });
   const [candidates, setCandidates] = useState<Member[]>([]);
   const team = parseMembers(cfg.team_members);
   const [pat, setPat] = useState("");
@@ -184,10 +184,26 @@ export function Settings() {
         </button>
       )}
 
+      <h3>7. Time zone</h3>
+      <p className="hint">Used for days, mornings/afternoons (AM before 13:00) and clocks in the Planning. Empty = this computer's zone.</p>
+      <input
+        list="timezones"
+        value={cfg.timezone}
+        placeholder="e.g. Europe/Paris"
+        onChange={(e) => setCfg({ ...cfg, timezone: e.target.value })}
+      />
+      <datalist id="timezones">
+        {(Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone").map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+
       <p>
         <button
           onClick={async () => {
             try {
+              await api.setTimezone(cfg.timezone.trim());
+              setTimezone(cfg.timezone.trim());
               await api.saveConfig(cfg.org, cfg.project, pat || null);
               await api.setClosedDays(cfg.closed_days);
               await api.setTeamEpic(cfg.team_epic);

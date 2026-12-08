@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import { api, DayEntry, dayRange, fmt, Meeting, PlanItem, Recap, Slot, slotOf, slotStart, Task } from "./api";
+import { api, clock, DayEntry, dayRange, fmt, Meeting, PlanItem, Recap, Slot, slotOf, slotStart, Task, todayStr } from "./api";
 import { StateBadge, useStateDefs } from "./state";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -15,11 +15,11 @@ const SLOTS: { id: Slot; label: string }[] = [
 const taskLabel = (t: Task) => (t.azure_id ? `#${t.azure_id} ${t.title}` : t.title);
 
 export function Planning() {
-  const today = key(new Date());
+  const today = todayStr();
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(() => {
-    const n = new Date();
-    return new Date(n.getFullYear(), n.getMonth(), 1);
+    const [y, m] = todayStr().split("-").map(Number);
+    return new Date(y, m - 1, 1);
   });
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [recap, setRecap] = useState<Recap | null>(null);
@@ -158,8 +158,6 @@ export function Planning() {
     { key: "local", label: "Local tasks", seconds: split.local },
   ];
   const grand = parts.reduce((n, p) => n + p.seconds, 0);
-  const clock = (ts: number) =>
-    new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
   const shift = (delta: number) =>
     setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
@@ -219,7 +217,7 @@ export function Planning() {
           </button>
           <span className="muted">
             Calendar{" "}
-            {syncError ? `error: ${syncError}` : syncedAt ? `synced ${syncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+            {syncError ? `error: ${syncError}` : syncedAt ? `synced ${clock(syncedAt.getTime() / 1000)}` : ""}
           </span>
         </div>
         <div className="slot todo">
@@ -283,6 +281,7 @@ export function Planning() {
                       {clock(m.start)}–{clock(m.end)}
                     </span>
                     <span className="grow">{m.title}</span>
+                    <span className="num">{fmt(m.end - m.start)}</span>
                   </div>
                 ))}
                 {es.map((e) => (
@@ -363,9 +362,28 @@ function Picker({
 }) {
   const [text, setText] = useState("");
   const needle = text.trim().toLowerCase();
-  const found = needle
-    ? tasks.filter((t) => `${taskLabel(t)} ${t.context ?? ""}`.toLowerCase().includes(needle)).slice(0, 8)
+  const [remote, setRemote] = useState<Task[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // Any Azure ticket can be picked, whatever its state or assignee: search it remotely too.
+  useEffect(() => {
+    setRemote([]);
+    if (needle.length < 2) return;
+    setSearching(true);
+    const id = setTimeout(() => {
+      api
+        .searchAzure(text.trim())
+        .then(setRemote)
+        .catch(() => {})
+        .finally(() => setSearching(false));
+    }, 400);
+    return () => (clearTimeout(id), setSearching(false));
+  }, [needle]);
+
+  const local = needle
+    ? tasks.filter((t) => `${taskLabel(t)} ${t.context ?? ""}`.toLowerCase().includes(needle))
     : [];
+  const found = [...local, ...remote.filter((r) => !local.some((l) => l.id === r.id))].slice(0, 12);
   return (
     <div className="plan-pick">
       <form
@@ -387,9 +405,12 @@ function Picker({
           <X size={14} />
         </button>
       </form>
+      {searching && <small className="muted">Searching Azure…</small>}
       {found.map((t) => (
         <button key={t.id} className="pick-row" onClick={() => onPick(t, text)}>
-          <span>{taskLabel(t)}</span>
+          <span>
+            {taskLabel(t)} <StateTag task={t} />
+          </span>
           {t.context && <small>{t.context}</small>}
         </button>
       ))}
@@ -400,4 +421,8 @@ function Picker({
       )}
     </div>
   );
+}
+
+function StateTag({ task }: { task: Task }) {
+  return task.state ? <small className="muted">[{task.state}]</small> : null;
 }
