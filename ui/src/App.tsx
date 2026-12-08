@@ -20,7 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, fmt, Slot, StateDef, Task, todayStr } from "./api";
+import { api, currentSlot, fmt, Slot, StateDef, Task, todayStr } from "./api";
 import { useCurrent } from "./Compact";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
@@ -147,7 +147,7 @@ function Board() {
   const [planning, setPlanning] = useState<number | null>(null);
   const [planDate, setPlanDate] = useState(todayStr());
   const [logDate, setLogDate] = useState(todayStr());
-  const [logSlot, setLogSlot] = useState<Slot>(new Date().getHours() < 13 ? "AM" : "PM");
+  const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
   const cur = useCurrent();
 
   const refresh = useCallback(() => {
@@ -335,7 +335,7 @@ function Board() {
                           <button
                             className="icon"
                             title="Log time manually without the timer"
-                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogSlot(new Date().getHours() < 13 ? "AM" : "PM"), setLogging(t.id))}
+                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogSlot(currentSlot()), setLogging(t.id))}
                           >
                             <Plus size={14} />
                             <Timer size={14} />

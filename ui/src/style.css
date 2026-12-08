@@ -188,3 +188,5 @@ button.round:hover { background: #3a82d6; }
 .slot.todo { margin-bottom: 12px; }
 .section-title { margin: 12px 0 0; }
 .slot h4 { justify-content: flex-start; }
+
+.plan-pick form.inline.plan-add input { width: auto; flex: 1; min-width: 0; }

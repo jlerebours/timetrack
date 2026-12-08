@@ -239,6 +239,38 @@ impl Client {
             .collect())
     }
 
+    /// Any work item (any state, assignee or level) matching an id or a title fragment, newest first.
+    pub fn search(&self, text: &str) -> Result<Vec<AzureItem>> {
+        let text = text.trim().trim_start_matches('#');
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let by_id = text.parse::<i64>().map(|n| format!(" OR [System.Id] = {n}")).unwrap_or_default();
+        let query = format!(
+            "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{}' \
+             AND ([System.Title] CONTAINS '{}'{by_id}) ORDER BY [System.ChangedDate] DESC",
+            self.project.replace('\'', "''"),
+            text.replace('\'', "''"),
+        );
+        let wiql = json_body(
+            ureq::post(&format!("{}/{}/_apis/wit/wiql?{API}", self.base(), self.project))
+                .set("Authorization", &self.auth)
+                .send_json(json!({ "query": query }))
+                .map_err(map_err)?,
+        )?;
+        let ids: Vec<i64> = wiql["workItems"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|w| w["id"].as_i64())
+            .take(15)
+            .collect();
+        let items = self.get_items(&ids, "$expand=relations")?;
+        let ancestors = self.load_ancestors(&items)?;
+        Ok(items.iter().filter_map(|w| parse_item(&self.org, w, &ancestors)).collect())
+    }
+
     fn load_ancestors(&self, leaves: &[Value]) -> Result<HashMap<i64, Ancestor>> {
         let mut ancestors: HashMap<i64, Ancestor> = HashMap::new();
         let mut pending: Vec<i64> = leaves
