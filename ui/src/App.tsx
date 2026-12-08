@@ -86,6 +86,8 @@ function Board() {
   const [defs, setDefs] = useState<StateDef[]>([]);
   const [over, setOver] = useState<string | null>(null);
   const [closed, setClosed] = useState(7);
+  const [logging, setLogging] = useState<number | null>(null);
+  const [minutes, setMinutes] = useState("30");
   useEffect(() => {
     api.getConfig().then((c) => setClosed(c.closed_days));
   }, []);
@@ -213,7 +215,39 @@ function Board() {
                     {running ? (
                       <button onClick={() => run(api.stopTimer)}>Stop</button>
                     ) : (
-                      <button onClick={() => run(() => api.startTask(t.id))}>Start</button>
+                      (t.source === "local" || category(t) === "InProgress") && (
+                        <button onClick={() => run(() => api.startTask(t.id))}>Start</button>
+                      )
+                    )}
+                    {(t.source === "local" || (category(t) && category(t) !== "Proposed")) && (
+                      logging === t.id ? (
+                        <form
+                          onSubmit={(ev) => {
+                            ev.preventDefault();
+                            const m = Math.round(Number(minutes));
+                            setLogging(null);
+                            if (m > 0) run(() => api.addTime(t.id, m), () => `Added ${m} min`);
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            type="number"
+                            min={1}
+                            style={{ width: 60, minWidth: 0 }}
+                            value={minutes}
+                            onChange={(e) => setMinutes(e.target.value)}
+                            onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
+                          />
+                          min <button type="submit">OK</button>
+                        </form>
+                      ) : (
+                        <button
+                          title="Log time manually without the timer"
+                          onClick={() => (setMinutes("30"), setLogging(t.id))}
+                        >
+                          +⏱
+                        </button>
+                      )
                     )}
                     {t.source === "azure" && (
                       <select
@@ -228,10 +262,10 @@ function Board() {
                     )}
                     {t.source === "azure" && (
                       <button
-                        disabled={unpushed < 36 || category(t) !== "InProgress"}
+                        disabled={unpushed < 36 || !category(t) || category(t) === "Proposed"}
                         title={
-                          category(t) !== "InProgress"
-                            ? "Time can only be pushed while the ticket is in progress"
+                          !category(t) || category(t) === "Proposed"
+                            ? "Time cannot be pushed while the ticket is still new"
                             : "Add unpushed time to CompletedWork"
                         }
                         onClick={() =>

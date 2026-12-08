@@ -328,20 +328,51 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Time can only be pushed while the ticket is in an "in progress" state category.
-    pub fn can_push(&self, task: &Task) -> Result<bool> {
+    fn category(&self, task: &Task) -> Result<Option<String>> {
         let (Some(t), Some(s)) = (&task.item_type, &task.state) else {
-            return Ok(false);
+            return Ok(None);
         };
-        let cat: Option<String> = self
+        Ok(self
             .conn
             .query_row(
                 "SELECT category FROM state_def WHERE item_type = ?1 AND name = ?2",
                 params![t, s],
                 |r| r.get(0),
             )
-            .optional()?;
-        Ok(cat.as_deref() == Some("InProgress"))
+            .optional()?)
+    }
+
+    /// Timer: local tasks, or Azure tickets whose state is "in progress".
+    pub fn can_start(&self, task: &Task) -> Result<bool> {
+        if task.source == "local" {
+            return Ok(true);
+        }
+        Ok(self.category(task)?.as_deref() == Some("InProgress"))
+    }
+
+    /// Manual time entry and push: any state except "new" (Proposed).
+    pub fn can_log(&self, task: &Task) -> Result<bool> {
+        if task.source == "local" {
+            return Ok(true);
+        }
+        Ok(matches!(self.category(task)?.as_deref(), Some(c) if c != "Proposed"))
+    }
+
+    pub fn can_push(&self, task: &Task) -> Result<bool> {
+        Ok(task.source == "azure" && self.can_log(task)?)
+    }
+
+    /// Records `seconds` as a finished entry ending at `now`.
+    pub fn add_manual_time(&self, task_id: i64, seconds: i64, now: i64) -> Result<()> {
+        if seconds <= 0 {
+            return Err(Error::Invalid("Duration must be positive".into()));
+        }
+        self.get_task(task_id)?;
+        self.conn.execute(
+            "INSERT INTO time_entry (task_id, started_at, ended_at) VALUES (?1, ?2, ?3)",
+            params![task_id, now - seconds, now],
+        )?;
+        Ok(())
     }
 
     pub fn set_state(&self, task_id: i64, state: &str) -> Result<()> {
@@ -454,9 +485,13 @@ mod tests {
         };
         db.upsert_azure_tasks(&[item]).unwrap();
         let id = db.list_tasks().unwrap()[0].id;
-        assert!(!db.can_push(&db.get_task(id).unwrap()).unwrap());
+        let t = |db: &Db| db.get_task(id).unwrap();
+        assert!(!db.can_push(&t(&db)).unwrap() && !db.can_start(&t(&db)).unwrap());
         db.set_state(id, "Doing").unwrap();
-        assert!(db.can_push(&db.get_task(id).unwrap()).unwrap());
+        assert!(db.can_push(&t(&db)).unwrap() && db.can_start(&t(&db)).unwrap());
+        db.add_manual_time(id, 1800, 10_000).unwrap();
+        assert_eq!(t(&db).total_seconds, 1800);
+        assert!(db.add_manual_time(id, 0, 10_000).is_err());
     }
 
     #[test]

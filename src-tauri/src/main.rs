@@ -105,7 +105,23 @@ fn archive_task(state: State<AppState>, id: i64) -> CmdResult<()> {
 
 #[tauri::command]
 fn start_task(state: State<AppState>, id: i64) -> CmdResult<()> {
-    state.db.lock().map_err(e)?.start_timer(id, now()).map_err(e)
+    let db = state.db.lock().map_err(e)?;
+    let task = db.get_task(id).map_err(e)?;
+    if !db.can_start(&task).map_err(e)? {
+        return Err("The timer can only be started on tickets in an in-progress state".into());
+    }
+    db.start_timer(id, now()).map_err(e)
+}
+
+/// Adds a finished time entry (minutes) without running the timer.
+#[tauri::command]
+fn add_time(state: State<AppState>, id: i64, minutes: i64) -> CmdResult<()> {
+    let db = state.db.lock().map_err(e)?;
+    let task = db.get_task(id).map_err(e)?;
+    if !db.can_log(&task).map_err(e)? {
+        return Err("Time cannot be logged on a ticket that is still new".into());
+    }
+    db.add_manual_time(id, minutes * 60, now()).map_err(e)
 }
 
 #[tauri::command]
@@ -208,7 +224,7 @@ async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
         db.can_push(&task).map_err(e)?
     };
     if !allowed {
-        return Err("Time can only be pushed while the ticket is in an in-progress state".into());
+        return Err("Time cannot be pushed while the ticket is still new".into());
     }
     let delta = task.total_seconds - task.pushed_seconds;
     if delta <= 0 {
@@ -287,6 +303,7 @@ fn main() {
             board_states,
             move_task,
             toggle_window,
+            add_time,
             push_time
         ])
         .run(tauri::generate_context!())

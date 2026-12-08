@@ -43,6 +43,7 @@ export const api = {
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),
+  addTime: (id: number, minutes: number) => invoke<void>("add_time", { id, minutes }),
   startTask: (id: number) => invoke<void>("start_task", { id }),
   stopTimer: () => invoke<void>("stop_timer"),
   current: () => invoke<Current | null>("current"),
