@@ -5,7 +5,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use timetrack_core::azure::Client;
-use timetrack_core::db::{Current, Db, Recap, Task};
+use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 
 struct AppState {
     db: Mutex<Db>,
@@ -116,14 +116,56 @@ async fn sync_azure(app: AppHandle) -> CmdResult<usize> {
         let db = state.db.lock().map_err(e)?;
         client(&db)?
     };
-    let items = tauri::async_runtime::spawn_blocking(move || client.fetch_assigned())
+    let (items, states) = tauri::async_runtime::spawn_blocking(move || {
+        let items = client.fetch_assigned()?;
+        let mut types: Vec<String> = items.iter().map(|i| i.item_type.clone()).collect();
+        types.sort();
+        types.dedup();
+        let mut states = Vec::new();
+        for t in types.iter().filter(|t| !t.is_empty()) {
+            states.push((t.clone(), client.fetch_states(t)?));
+        }
+        Ok::<_, timetrack_core::Error>((items, states))
+    })
+    .await
+    .map_err(e)?
+    .map_err(e)?;
+    let state = app.state::<AppState>();
+    let db = state.db.lock().map_err(e)?;
+    for (t, defs) in &states {
+        db.replace_states(t, defs).map_err(e)?;
+    }
+    db.upsert_azure_tasks(&items).map_err(e)?;
+    Ok(items.len())
+}
+
+#[tauri::command]
+fn board_states(state: State<AppState>) -> CmdResult<Vec<StateDef>> {
+    state.db.lock().map_err(e)?.list_states().map_err(e)
+}
+
+/// Changes the Azure state of a ticket, then mirrors it locally.
+#[tauri::command]
+async fn move_task(app: AppHandle, id: i64, new_state: String) -> CmdResult<()> {
+    let (client, task) = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        (client(&db)?, db.get_task(id).map_err(e)?)
+    };
+    let azure_id = task.azure_id.ok_or("Local tasks have no Azure state")?;
+    let target = new_state.clone();
+    tauri::async_runtime::spawn_blocking(move || client.update_state(azure_id, &target))
         .await
         .map_err(e)?
         .map_err(e)?;
     let state = app.state::<AppState>();
     let db = state.db.lock().map_err(e)?;
-    db.upsert_azure_tasks(&items).map_err(e)?;
-    Ok(items.len())
+    db.set_state(id, &new_state).map_err(e)
+}
+
+#[tauri::command]
+fn toggle_window(app: AppHandle, label: String) {
+    toggle(&app, &label);
 }
 
 /// Pushes finished-but-unpushed time of an Azure task to CompletedWork (hours, 2 decimals).
@@ -135,6 +177,14 @@ async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
         (client(&db)?, db.get_task(id).map_err(e)?)
     };
     let azure_id = task.azure_id.ok_or("Local tasks cannot be pushed")?;
+    let allowed = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        db.can_push(&task).map_err(e)?
+    };
+    if !allowed {
+        return Err("Time can only be pushed while the ticket is in an in-progress state".into());
+    }
     let delta = task.total_seconds - task.pushed_seconds;
     if delta <= 0 {
         return Err("Nothing to push".into());
@@ -190,11 +240,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window keeps the app (and the timer) alive in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            // The timer lives in the DB, so quitting never loses time.
+            if let WindowEvent::CloseRequested { .. } = event {
                 if window.label() == "main" {
-                    api.prevent_close();
-                    let _ = window.hide();
+                    window.app_handle().exit(0);
                 }
             }
         })
@@ -209,6 +258,9 @@ fn main() {
             current,
             recap,
             sync_azure,
+            board_states,
+            move_task,
+            toggle_window,
             push_time
         ])
         .run(tauri::generate_context!())

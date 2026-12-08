@@ -9,6 +9,15 @@ export interface Task {
   url: string | null;
   total_seconds: number;
   pushed_seconds: number;
+  item_type: string | null;
+  priority: number | null;
+  context: string | null;
+}
+export interface StateDef {
+  item_type: string;
+  name: string;
+  category: string;
+  ord: number;
 }
 export interface Current {
   task: Task;
@@ -37,6 +46,9 @@ export const api = {
   current: () => invoke<Current | null>("current"),
   recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),
   syncAzure: () => invoke<number>("sync_azure"),
+  boardStates: () => invoke<StateDef[]>("board_states"),
+  moveTask: (id: number, newState: string) => invoke<void>("move_task", { id, newState }),
+  toggleWindow: (label: string) => invoke<void>("toggle_window", { label }),
   pushTime: (id: number) => invoke<number>("push_time", { id }),
 };
 

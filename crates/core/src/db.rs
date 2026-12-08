@@ -14,6 +14,11 @@ pub struct Task {
     pub total_seconds: i64,
     /// Seconds already pushed to Azure DevOps.
     pub pushed_seconds: i64,
+    pub item_type: Option<String>,
+    /// Azure priority, 1 (highest) to 4.
+    pub priority: Option<i64>,
+    /// Ancestor titles, e.g. "Epic › Feature › User story".
+    pub context: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -41,15 +46,30 @@ pub struct AzureItem {
     pub title: String,
     pub state: String,
     pub url: String,
+    pub item_type: String,
+    pub priority: Option<i64>,
+    /// Backlog order (StackRank / BacklogPriority); lower comes first.
+    pub rank: Option<f64>,
+    pub context: String,
 }
 
 pub struct Db {
     conn: Connection,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StateDef {
+    pub item_type: String,
+    pub name: String,
+    /// Azure state category: Proposed, InProgress, Resolved, Completed.
+    pub category: String,
+    pub ord: i64,
+}
+
 const TASK_COLS: &str = "t.id, t.source, t.azure_id, t.title, t.state, t.url, t.pushed_seconds, \
      COALESCE((SELECT SUM(e.ended_at - e.started_at) FROM time_entry e \
-               WHERE e.task_id = t.id AND e.ended_at IS NOT NULL), 0)";
+               WHERE e.task_id = t.id AND e.ended_at IS NOT NULL), 0), \
+     t.item_type, t.priority, t.context";
 
 fn row_to_task(r: &rusqlite::Row) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -61,6 +81,9 @@ fn row_to_task(r: &rusqlite::Row) -> rusqlite::Result<Task> {
         url: r.get(5)?,
         pushed_seconds: r.get(6)?,
         total_seconds: r.get(7)?,
+        item_type: r.get(8)?,
+        priority: r.get(9)?,
+        context: r.get(10)?,
     })
 }
 
@@ -87,6 +110,13 @@ impl Db {
                  pushed_seconds INTEGER NOT NULL DEFAULT 0,
                  archived INTEGER NOT NULL DEFAULT 0
              );
+             CREATE TABLE IF NOT EXISTS state_def (
+                 item_type TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 category TEXT NOT NULL,
+                 ord INTEGER NOT NULL,
+                 PRIMARY KEY (item_type, name)
+             );
              CREATE TABLE IF NOT EXISTS time_entry (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  task_id INTEGER NOT NULL REFERENCES task(id),
@@ -96,7 +126,26 @@ impl Db {
              CREATE UNIQUE INDEX IF NOT EXISTS one_running_entry
                  ON time_entry ((ended_at IS NULL)) WHERE ended_at IS NULL;",
         )?;
-        Ok(Self { conn })
+        let db = Self { conn };
+        db.add_column_if_missing("item_type", "TEXT")?;
+        db.add_column_if_missing("priority", "INTEGER")?;
+        db.add_column_if_missing("rank", "REAL")?;
+        db.add_column_if_missing("context", "TEXT")?;
+        Ok(db)
+    }
+
+    fn add_column_if_missing(&self, name: &str, ty: &str) -> Result<()> {
+        let mut stmt = self.conn.prepare("PRAGMA table_info(task)")?;
+        let exists = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|c| c == name);
+        if !exists {
+            self.conn
+                .execute(&format!("ALTER TABLE task ADD COLUMN {name} {ty}"), [])?;
+        }
+        Ok(())
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -127,15 +176,31 @@ impl Db {
         self.get_task(self.conn.last_insert_rowid())
     }
 
-    /// Inserts or updates Azure tasks; tasks no longer assigned stay (they may hold unpushed time).
+    /// Inserts or updates Azure tasks, then archives synced tasks that are no longer returned
+    /// (unassigned, closed, or no longer terminal) unless they hold tracked time.
     pub fn upsert_azure_tasks(&self, items: &[AzureItem]) -> Result<()> {
         for it in items {
             self.conn.execute(
-                "INSERT INTO task (source, azure_id, title, state, url) VALUES ('azure', ?1, ?2, ?3, ?4)
+                "INSERT INTO task (source, azure_id, title, state, url, item_type, priority, rank, context)
+                 VALUES ('azure', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(azure_id) DO UPDATE SET
-                     title = excluded.title, state = excluded.state, url = excluded.url, archived = 0",
-                params![it.id, it.title, it.state, it.url],
+                     title = excluded.title, state = excluded.state, url = excluded.url,
+                     item_type = excluded.item_type, priority = excluded.priority,
+                     rank = excluded.rank, context = excluded.context, archived = 0",
+                params![it.id, it.title, it.state, it.url, it.item_type, it.priority, it.rank, it.context],
             )?;
+        }
+        let mut stale = self.conn.prepare(
+            "SELECT id, azure_id FROM task WHERE source = 'azure' AND archived = 0
+             AND NOT EXISTS (SELECT 1 FROM time_entry e WHERE e.task_id = task.id)",
+        )?;
+        let stale: Vec<(i64, i64)> = stale
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, azure_id) in stale {
+            if !items.iter().any(|i| i.id == azure_id) {
+                self.archive_task(id)?;
+            }
         }
         Ok(())
     }
@@ -148,9 +213,11 @@ impl Db {
         )?)
     }
 
+    /// Ordered by priority (1 first), then backlog rank; unprioritized and local tasks last / newest first.
     pub fn list_tasks(&self) -> Result<Vec<Task>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {TASK_COLS} FROM task t WHERE t.archived = 0 ORDER BY t.source DESC, t.id DESC"
+            "SELECT {TASK_COLS} FROM task t WHERE t.archived = 0
+             ORDER BY t.priority IS NULL, t.priority, t.rank IS NULL, t.rank, t.id DESC"
         ))?;
         let rows = stmt.query_map([], row_to_task)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -223,6 +290,57 @@ impl Db {
         Ok(Recap { items, total_seconds: total })
     }
 
+    pub fn replace_states(&self, item_type: &str, states: &[StateDef]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM state_def WHERE item_type = ?1", [item_type])?;
+        for s in states {
+            self.conn.execute(
+                "INSERT INTO state_def (item_type, name, category, ord) VALUES (?1, ?2, ?3, ?4)",
+                params![s.item_type, s.name, s.category, s.ord],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_states(&self) -> Result<Vec<StateDef>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT item_type, name, category, ord FROM state_def ORDER BY item_type, ord")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StateDef {
+                item_type: r.get(0)?,
+                name: r.get(1)?,
+                category: r.get(2)?,
+                ord: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Time can only be pushed while the ticket is in an "in progress" state category.
+    pub fn can_push(&self, task: &Task) -> Result<bool> {
+        let (Some(t), Some(s)) = (&task.item_type, &task.state) else {
+            return Ok(false);
+        };
+        let cat: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT category FROM state_def WHERE item_type = ?1 AND name = ?2",
+                params![t, s],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(cat.as_deref() == Some("InProgress"))
+    }
+
+    pub fn set_state(&self, task_id: i64, state: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE task SET state = ?2 WHERE id = ?1",
+            params![task_id, state],
+        )?;
+        Ok(())
+    }
+
     pub fn mark_pushed(&self, task_id: i64, pushed_seconds: i64) -> Result<()> {
         self.conn.execute(
             "UPDATE task SET pushed_seconds = ?2 WHERE id = ?1",
@@ -267,7 +385,16 @@ mod tests {
     #[test]
     fn azure_upsert_keeps_time_and_updates_title() {
         let db = Db::open_in_memory().unwrap();
-        let item = |t: &str| AzureItem { id: 42, title: t.into(), state: "Active".into(), url: "u".into() };
+        let item = |t: &str| AzureItem {
+            id: 42,
+            title: t.into(),
+            state: "Active".into(),
+            url: "u".into(),
+            item_type: "Task".into(),
+            priority: Some(2),
+            rank: None,
+            context: "Story".into(),
+        };
         db.upsert_azure_tasks(&[item("old")]).unwrap();
         let id = db.list_tasks().unwrap()[0].id;
         db.start_timer(id, 0).unwrap();
@@ -277,6 +404,48 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "new");
         assert_eq!(tasks[0].total_seconds, 30);
+        assert_eq!(tasks[0].context.as_deref(), Some("Story"));
+        // Tasks with tracked time survive a sync that no longer returns them.
+        db.upsert_azure_tasks(&[]).unwrap();
+        assert_eq!(db.list_tasks().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stale_azure_tasks_without_time_are_archived() {
+        let db = Db::open_in_memory().unwrap();
+        let item = |id: i64, p: Option<i64>| AzureItem {
+            id,
+            title: format!("t{id}"),
+            state: "New".into(),
+            url: "u".into(),
+            item_type: "Task".into(),
+            priority: p,
+            rank: None,
+            context: String::new(),
+        };
+        db.upsert_azure_tasks(&[item(1, None), item(2, Some(1))]).unwrap();
+        let titles: Vec<_> = db.list_tasks().unwrap().into_iter().map(|t| t.title).collect();
+        assert_eq!(titles, vec!["t2", "t1"]);
+        db.upsert_azure_tasks(&[item(2, Some(1))]).unwrap();
+        assert_eq!(db.list_tasks().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn push_allowed_only_in_progress_states() {
+        let db = Db::open_in_memory().unwrap();
+        let def = |n: &str, c: &str, o| StateDef {
+            item_type: "Task".into(), name: n.into(), category: c.into(), ord: o,
+        };
+        db.replace_states("Task", &[def("To Do", "Proposed", 0), def("Doing", "InProgress", 1)]).unwrap();
+        let item = AzureItem {
+            id: 1, title: "t".into(), state: "To Do".into(), url: "u".into(),
+            item_type: "Task".into(), priority: None, rank: None, context: String::new(),
+        };
+        db.upsert_azure_tasks(&[item]).unwrap();
+        let id = db.list_tasks().unwrap()[0].id;
+        assert!(!db.can_push(&db.get_task(id).unwrap()).unwrap());
+        db.set_state(id, "Doing").unwrap();
+        assert!(db.can_push(&db.get_task(id).unwrap()).unwrap());
     }
 
     #[test]
