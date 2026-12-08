@@ -41,3 +41,19 @@ code { background: #2d2f33; padding: 1px 4px; border-radius: 3px; }
 .cal-day.today { border-color: #6cb0ff; }
 .cal-day.selected { background: #3b6fb6; }
 .day-detail { flex: 1; }
+
+.main { padding: 0; }
+.main > section, .main > div { padding: 12px; }
+.titlebar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: #1f2125; user-select: none; }
+.titlebar nav { display: flex; gap: 4px; }
+.titlebar .grow { flex: 1; align-self: stretch; }
+.titlebar .close:hover { background: #b33; }
+.column.over { outline: 2px dashed #3b6fb6; }
+.card[draggable="true"] { cursor: grab; }
+.ctx { font-size: 11px; opacity: .65; margin-bottom: 2px; }
+.badge.type { background: #555; }
+.prio { padding: 1px 5px; border-radius: 6px; font-size: 11px; font-weight: 600; background: #444; }
+.prio.p1 { background: #b33; }
+.prio.p2 { background: #c80; }
+.prio.p3 { background: #3b6fb6; }
+.card-foot select { max-width: 110px; font-size: 12px; }

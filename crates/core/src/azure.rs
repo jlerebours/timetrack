@@ -1,15 +1,24 @@
-use crate::db::AzureItem;
+use crate::db::{AzureItem, StateDef};
 use crate::{Error, Result};
 use base64::Engine;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 
 pub const COMPLETED_WORK: &str = "Microsoft.VSTS.Scheduling.CompletedWork";
 const API: &str = "api-version=7.1";
+const FORWARD: &str = "System.LinkTypes.Hierarchy-Forward";
+const MAX_DEPTH: usize = 6;
 
 pub struct Client {
     org: String,
     project: String,
     auth: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Ancestor {
+    pub title: String,
+    pub parent: Option<i64>,
 }
 
 pub fn wiql_query(project: &str) -> String {
@@ -30,23 +39,60 @@ pub fn push_patch(rev: i64, current_hours: f64, delta_hours: f64) -> Value {
     ])
 }
 
-pub fn parse_items(org: &str, body: &Value) -> Vec<AzureItem> {
-    body["value"]
+pub fn state_patch(state: &str) -> Value {
+    json!([{"op": "add", "path": "/fields/System.State", "value": state}])
+}
+
+/// A terminal node has no child link.
+pub fn is_leaf(w: &Value) -> bool {
+    !w["relations"]
         .as_array()
         .map(|a| a.as_slice())
         .unwrap_or(&[])
         .iter()
-        .filter_map(|w| {
-            let id = w["id"].as_i64()?;
-            let f = &w["fields"];
-            Some(AzureItem {
-                id,
-                title: f["System.Title"].as_str()?.to_string(),
-                state: f["System.State"].as_str().unwrap_or("").to_string(),
-                url: format!("https://dev.azure.com/{}/_workitems/edit/{}", org, id),
-            })
-        })
-        .collect()
+        .any(|r| r["rel"] == FORWARD)
+}
+
+/// "Epic › Feature › Story", outermost first. Stops on cycles / excessive depth.
+pub fn build_context(parent: Option<i64>, ancestors: &HashMap<i64, Ancestor>) -> String {
+    let mut chain = Vec::new();
+    let mut seen = HashSet::new();
+    let mut next = parent;
+    while let Some(id) = next {
+        if chain.len() >= MAX_DEPTH || !seen.insert(id) {
+            break;
+        }
+        match ancestors.get(&id) {
+            Some(a) => {
+                chain.push(a.title.clone());
+                next = a.parent;
+            }
+            None => break,
+        }
+    }
+    chain.reverse();
+    chain.join(" › ")
+}
+
+pub fn parse_item(
+    org: &str,
+    w: &Value,
+    ancestors: &HashMap<i64, Ancestor>,
+) -> Option<AzureItem> {
+    let id = w["id"].as_i64()?;
+    let f = &w["fields"];
+    Some(AzureItem {
+        id,
+        title: f["System.Title"].as_str()?.to_string(),
+        state: f["System.State"].as_str().unwrap_or("").to_string(),
+        url: format!("https://dev.azure.com/{}/_workitems/edit/{}", org, id),
+        item_type: f["System.WorkItemType"].as_str().unwrap_or("").to_string(),
+        priority: f["Microsoft.VSTS.Common.Priority"].as_i64(),
+        rank: f["Microsoft.VSTS.Common.StackRank"]
+            .as_f64()
+            .or_else(|| f["Microsoft.VSTS.Common.BacklogPriority"].as_f64()),
+        context: build_context(f["System.Parent"].as_i64(), ancestors),
+    })
 }
 
 fn map_err(e: ureq::Error) -> Error {
@@ -59,6 +105,10 @@ fn map_err(e: ureq::Error) -> Error {
         }
         e => Error::Azure(e.to_string()),
     }
+}
+
+fn json_body(r: ureq::Response) -> Result<Value> {
+    r.into_json().map_err(|e| Error::Azure(e.to_string()))
 }
 
 impl Client {
@@ -75,60 +125,133 @@ impl Client {
         format!("https://dev.azure.com/{}", self.org)
     }
 
-    pub fn fetch_assigned(&self) -> Result<Vec<AzureItem>> {
-        let wiql: Value = ureq::post(&format!(
-            "{}/{}/_apis/wit/wiql?{API}",
-            self.base(),
-            self.project
-        ))
-        .set("Authorization", &self.auth)
-        .send_json(json!({"query": wiql_query(&self.project)}))
-        .map_err(map_err)?
-        .into_json()
-        .map_err(|e| Error::Azure(e.to_string()))?;
-        let ids: Vec<String> = wiql["workItems"]
-            .as_array()
-            .map(|a| a.as_slice())
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|w| w["id"].as_i64().map(|i| i.to_string()))
-            .collect();
+    fn get(&self, url: &str) -> Result<Value> {
+        json_body(
+            ureq::get(url)
+                .set("Authorization", &self.auth)
+                .call()
+                .map_err(map_err)?,
+        )
+    }
+
+    fn get_items(&self, ids: &[i64], query: &str) -> Result<Vec<Value>> {
         let mut out = Vec::new();
         for chunk in ids.chunks(200) {
-            let body: Value = ureq::get(&format!(
-                "{}/_apis/wit/workitems?ids={}&fields=System.Id,System.Title,System.State&{API}",
-                self.base(),
-                chunk.join(",")
-            ))
-            .set("Authorization", &self.auth)
-            .call()
-            .map_err(map_err)?
-            .into_json()
-            .map_err(|e| Error::Azure(e.to_string()))?;
-            out.extend(parse_items(&self.org, &body));
+            let ids = chunk.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+            let body = self.get(&format!(
+                "{}/_apis/wit/workitems?ids={ids}&{query}&{API}",
+                self.base()
+            ))?;
+            out.extend(body["value"].as_array().cloned().unwrap_or_default());
         }
         Ok(out)
     }
 
+    /// Work items assigned to me that are terminal nodes of the hierarchy, with their ancestor titles.
+    pub fn fetch_assigned(&self) -> Result<Vec<AzureItem>> {
+        let wiql = json_body(
+            ureq::post(&format!(
+                "{}/{}/_apis/wit/wiql?{API}",
+                self.base(),
+                self.project
+            ))
+            .set("Authorization", &self.auth)
+            .send_json(json!({"query": wiql_query(&self.project)}))
+            .map_err(map_err)?,
+        )?;
+        let ids: Vec<i64> = wiql["workItems"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|w| w["id"].as_i64())
+            .collect();
+        // $expand=relations returns all fields plus the links needed to detect leaves.
+        let leaves: Vec<Value> = self
+            .get_items(&ids, "$expand=relations")?
+            .into_iter()
+            .filter(is_leaf)
+            .collect();
+
+        let mut ancestors: HashMap<i64, Ancestor> = HashMap::new();
+        let mut pending: Vec<i64> = leaves
+            .iter()
+            .filter_map(|w| w["fields"]["System.Parent"].as_i64())
+            .collect();
+        for _ in 0..MAX_DEPTH {
+            pending.sort_unstable();
+            pending.dedup();
+            pending.retain(|id| !ancestors.contains_key(id));
+            if pending.is_empty() {
+                break;
+            }
+            let fetched = self.get_items(&pending, "fields=System.Title,System.Parent")?;
+            pending = Vec::new();
+            for w in fetched {
+                if let (Some(id), Some(title)) = (w["id"].as_i64(), w["fields"]["System.Title"].as_str()) {
+                    let parent = w["fields"]["System.Parent"].as_i64();
+                    pending.extend(parent);
+                    ancestors.insert(id, Ancestor { title: title.to_string(), parent });
+                }
+            }
+        }
+        Ok(leaves
+            .iter()
+            .filter_map(|w| parse_item(&self.org, w, &ancestors))
+            .collect())
+    }
+
+    /// Workflow states of a work item type (e.g. "User Story"), in workflow order.
+    pub fn fetch_states(&self, item_type: &str) -> Result<Vec<StateDef>> {
+        let body = self.get(&format!(
+            "{}/{}/_apis/wit/workitemtypes/{}/states?{API}",
+            self.base(),
+            self.project,
+            item_type
+        ))?;
+        Ok(body["value"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                Some(StateDef {
+                    item_type: item_type.to_string(),
+                    name: s["name"].as_str()?.to_string(),
+                    category: s["category"].as_str().unwrap_or("").to_string(),
+                    ord: i as i64,
+                })
+            })
+            .collect())
+    }
+
+    fn patch(&self, work_item_id: i64, body: Value) -> Result<()> {
+        let url = format!("{}/_apis/wit/workitems/{}?{API}", self.base(), work_item_id);
+        ureq::request("PATCH", &url)
+            .set("Authorization", &self.auth)
+            .set("Content-Type", "application/json-patch+json")
+            .send_json(body)
+            .map_err(map_err)?;
+        Ok(())
+    }
+
+    pub fn update_state(&self, work_item_id: i64, state: &str) -> Result<()> {
+        self.patch(work_item_id, state_patch(state))
+    }
+
     /// Adds `delta_hours` to CompletedWork of the work item.
     pub fn push_completed_work(&self, work_item_id: i64, delta_hours: f64) -> Result<()> {
-        let url = format!("{}/_apis/wit/workitems/{}?{API}", self.base(), work_item_id);
-        let item: Value = ureq::get(&url)
-            .set("Authorization", &self.auth)
-            .call()
-            .map_err(map_err)?
-            .into_json()
-            .map_err(|e| Error::Azure(e.to_string()))?;
+        let item = self.get(&format!(
+            "{}/_apis/wit/workitems/{}?{API}",
+            self.base(),
+            work_item_id
+        ))?;
         let rev = item["rev"]
             .as_i64()
             .ok_or_else(|| Error::Azure("missing rev".into()))?;
         let current = item["fields"][COMPLETED_WORK].as_f64().unwrap_or(0.0);
-        ureq::request("PATCH", &url)
-            .set("Authorization", &self.auth)
-            .set("Content-Type", "application/json-patch+json")
-            .send_json(push_patch(rev, current, delta_hours))
-            .map_err(map_err)?;
-        Ok(())
+        self.patch(work_item_id, push_patch(rev, current, delta_hours))
     }
 }
 
@@ -150,13 +273,34 @@ mod tests {
     }
 
     #[test]
-    fn parses_items() {
-        let body = json!({"value": [
-            {"id": 1, "fields": {"System.Title": "T", "System.State": "Active"}},
-            {"id": 2, "fields": {}}
-        ]});
-        let items = parse_items("org", &body);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].url, "https://dev.azure.com/org/_workitems/edit/1");
+    fn leaf_detection() {
+        assert!(is_leaf(&json!({"relations": [{"rel": "System.LinkTypes.Hierarchy-Reverse"}]})));
+        assert!(is_leaf(&json!({"id": 1})));
+        assert!(!is_leaf(&json!({"relations": [{"rel": FORWARD}]})));
+    }
+
+    #[test]
+    fn context_chain_outermost_first_and_cycle_safe() {
+        let mut a = HashMap::new();
+        a.insert(2, Ancestor { title: "Story".into(), parent: Some(3) });
+        a.insert(3, Ancestor { title: "Epic".into(), parent: Some(2) });
+        assert_eq!(build_context(Some(2), &a), "Epic › Story");
+        assert_eq!(build_context(None, &a), "");
+    }
+
+    #[test]
+    fn parses_item() {
+        let w = json!({"id": 1, "fields": {
+            "System.Title": "T", "System.State": "Active", "System.WorkItemType": "Task",
+            "Microsoft.VSTS.Common.Priority": 2, "Microsoft.VSTS.Common.StackRank": 5.5,
+            "System.Parent": 9}});
+        let mut a = HashMap::new();
+        a.insert(9, Ancestor { title: "Story".into(), parent: None });
+        let it = parse_item("org", &w, &a).unwrap();
+        assert_eq!(it.url, "https://dev.azure.com/org/_workitems/edit/1");
+        assert_eq!(it.priority, Some(2));
+        assert_eq!(it.rank, Some(5.5));
+        assert_eq!(it.context, "Story");
+        assert!(parse_item("org", &json!({"id": 2, "fields": {}}), &a).is_none());
     }
 }

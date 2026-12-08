@@ -15,8 +15,10 @@
         "label": "main",
         "title": "Timetrack",
         "url": "index.html",
-        "width": 900,
-        "height": 640
+        "width": 1000,
+        "height": 680,
+        "decorations": false,
+        "dragDropEnabled": false
       },
       {
         "label": "compact",
