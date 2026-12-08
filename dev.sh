@@ -1,0 +1,44 @@
+#!/bin/bash
+# Run everything in a podman container; nothing is installed on the host.
+# Usage: ./dev.sh [image|test|dev|build|shell]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+IMAGE=timetrack-dev
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+ARGS=(
+  --rm -i $([ -t 0 ] && echo -t || true) --network=host --security-opt label=disable
+  -v "$PWD":/work
+  -v timetrack-target:/cache/target
+  -v timetrack-node-modules:/work/node_modules
+  -v timetrack-cargo:/usr/local/cargo/registry
+  -v timetrack-keyring:/root/.local/share/keyrings
+  -v timetrack-data:/root/.local/share/dev.timetrack.app
+)
+
+gui_args() {
+  GUI=(--device /dev/dri -e GDK_BACKEND=wayland,x11 -e XDG_RUNTIME_DIR=/tmp/xdg)
+  if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    GUI+=(-v "$RUNTIME_DIR/$WAYLAND_DISPLAY":/tmp/xdg/"$WAYLAND_DISPLAY" -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY")
+  fi
+  if [ -n "${DISPLAY:-}" ]; then
+    GUI+=(-v /tmp/.X11-unix:/tmp/.X11-unix -e DISPLAY="$DISPLAY")
+    [ -n "${XAUTHORITY:-}" ] && GUI+=(-v "$XAUTHORITY":/tmp/.Xauthority:ro -e XAUTHORITY=/tmp/.Xauthority)
+  fi
+}
+
+case "${1:-dev}" in
+  image) podman build --network=host -t "$IMAGE" -f Containerfile . ;;
+  test)  podman run "${ARGS[@]}" "$IMAGE" cargo test -p timetrack-core ;;
+  dev)
+    gui_args
+    podman run "${ARGS[@]}" "${GUI[@]}" "$IMAGE" bash -c 'npm install && npm run tauri dev' ;;
+  build)
+    # Bundles land in the named volume; copy them to ./out
+    mkdir -p out
+    podman run "${ARGS[@]}" -v "$PWD/out":/out "$IMAGE" \
+      bash -c 'npm install && npm run tauri build && cp -r /cache/target/release/bundle /out/ && cp /cache/target/release/timetrack /out/' ;;
+  shell) gui_args; podman run "${ARGS[@]}" "${GUI[@]}" "$IMAGE" bash ;;
+  *) echo "usage: $0 [image|test|dev|build|shell]"; exit 1 ;;
+esac
