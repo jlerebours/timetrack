@@ -24,7 +24,7 @@ import { useCurrent } from "./Compact";
 import { CalendarRecap } from "./CalendarRecap";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
-import { CATEGORY_ORDER, categoryOf, LOCAL_STATES } from "./state";
+import { CATEGORY_ORDER, categoryOf } from "./state";
 
 type Tab = "board" | "team" | "recap" | "settings";
 
@@ -76,8 +76,10 @@ function columnsOf(tasks: Task[], defs: StateDef[]): Column[] {
   for (const t of tasks) {
     let col = t.state || "Unknown";
     if (t.source === "local") {
-      const cat = categoryOf(t, defs);
-      col = (cat && firstOf(cat)) || localFallback(cat);
+      if (!rank.has(col)) {
+        const cat = categoryOf(t, defs);
+        col = (cat && firstOf(cat)) || localFallback(cat);
+      }
     }
     map.set(col, [...(map.get(col) ?? []), t]);
   }
@@ -93,9 +95,6 @@ function columnsOf(tasks: Task[], defs: StateDef[]): Column[] {
 // Before any Azure sync there are no known states: fall back to the local names.
 const localCat: Record<string, string> = { "To Do": "Proposed", Doing: "InProgress", Done: "Completed" };
 const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) => c === cat)?.[0] ?? "To Do";
-
-/** Local status matching the category of the column a card is dropped on. */
-const localStateFor = (cat?: string) => localFallback(cat);
 
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const w = getCurrentWindow();
@@ -170,10 +169,6 @@ function Board() {
     setBusy(false);
   };
 
-  const stateNames = (t: Task) =>
-    t.source === "local"
-      ? LOCAL_STATES
-      : defs.filter((d) => d.item_type === t.item_type).sort((a, b) => a.ord - b.ord).map((d) => d.name);
   const category = (t: Task) => categoryOf(t, defs);
   const move = (id: number, state: string) => {
     const t = tasks.find((x) => x.id === id);
@@ -240,7 +235,7 @@ function Board() {
               setOver(null);
               const t = tasks.find((x) => x.id === Number(e.dataTransfer.getData("text/plain")));
               if (!t) return;
-              move(t.id, t.source === "local" ? localStateFor(col.category) : col.title);
+              move(t.id, col.title);
             }}
           >
             <h4>
@@ -283,13 +278,13 @@ function Board() {
                         {fmt(t.total_seconds + (running ? cur!.elapsed_seconds : 0))}
                       </span>
                       {running ? (
-                        <button className="stop" title="Stop timer" onClick={() => run(api.stopTimer)}>
-                          <Square size={12} /> Stop
+                        <button className="icon stop" title="Stop timer" onClick={() => run(api.stopTimer)}>
+                          <Square size={12} />
                         </button>
                       ) : (
                         (t.source === "local" || cat === "InProgress") && (
-                          <button className="go" title="Start timer" onClick={() => run(() => api.startTask(t.id))}>
-                            <Play size={12} /> Start
+                          <button className="icon go" title="Start timer" onClick={() => run(() => api.startTask(t.id))}>
+                            <Play size={12} />
                           </button>
                         )
                       )}
@@ -330,15 +325,6 @@ function Board() {
                             <Timer size={14} />
                           </button>
                         ))}
-                      <select
-                        value={t.state ?? ""}
-                        title={t.source === "azure" ? "Change the Azure state" : "Change the status"}
-                        onChange={(e) => move(t.id, e.target.value)}
-                      >
-                        {[...new Set([t.state ?? "", ...stateNames(t)])].map((n) => (
-                          <option key={n}>{n}</option>
-                        ))}
-                      </select>
                       {t.source === "azure" && (
                         <button
                           disabled={!canPush}

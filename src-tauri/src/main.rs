@@ -56,6 +56,36 @@ fn save_ics(state: State<AppState>, url: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Tests the Azure DevOps connection with the given (unsaved) form values; the stored PAT is used if none is given.
+#[tauri::command]
+async fn test_azure(org: String, project: String, pat: Option<String>) -> CmdResult<String> {
+    let pat = pat.filter(|p| !p.trim().is_empty()).or_else(get_pat).ok_or("No PAT configured")?;
+    if org.trim().is_empty() || project.trim().is_empty() {
+        return Err("Organization and project are required".into());
+    }
+    let client = Client::new(&org, &project, pat.trim());
+    tauri::async_runtime::spawn_blocking(move || client.check())
+        .await
+        .map_err(e)?
+        .map_err(e)
+}
+
+/// Tests the calendar link (the typed one, else the stored one) and counts upcoming meetings.
+#[tauri::command]
+async fn test_ics(url: Option<String>, from: i64, to: i64) -> CmdResult<String> {
+    let url = url.filter(|u| !u.trim().is_empty()).or_else(get_ics_url).ok_or("No calendar link configured")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let body = timetrack_core::ics::fetch(url.trim())?;
+        if !body.contains("BEGIN:VCALENDAR") {
+            return Err("The link did not return an iCalendar file".to_string());
+        }
+        let n = timetrack_core::ics::meetings_between(&body, from, to).len();
+        Ok(format!("Calendar OK — {n} meetings in the next 7 days"))
+    })
+    .await
+    .map_err(e)?
+}
+
 /// Meetings overlapping [from, to) from the published ICS calendar (cached for 5 minutes).
 #[tauri::command]
 async fn meetings(app: AppHandle, from: i64, to: i64) -> CmdResult<Vec<timetrack_core::ics::Meeting>> {
@@ -403,6 +433,8 @@ fn main() {
             set_closed_days,
             set_team_epic,
             save_ics,
+            test_azure,
+            test_ics,
             meetings,
             team_items,
             assign_item,

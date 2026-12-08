@@ -66,7 +66,7 @@ pub struct StateDef {
     pub ord: i64,
 }
 
-/// Workflow of local-only tasks, in board order.
+/// Initial state of local tasks until they are moved to an Azure column.
 pub const LOCAL_STATES: [&str; 3] = ["To Do", "Doing", "Done"];
 
 const TASK_COLS: &str = "t.id, t.source, t.azure_id, t.title, t.state, t.url, t.pushed_seconds, \
@@ -384,8 +384,8 @@ impl Db {
 
     pub fn set_state(&self, task_id: i64, state: &str) -> Result<()> {
         let task = self.get_task(task_id)?;
-        if task.source == "local" && !LOCAL_STATES.contains(&state) {
-            return Err(Error::Invalid(format!("unknown local state: {state}")));
+        if task.source == "local" && state.trim().is_empty() {
+            return Err(Error::Invalid("empty state".into()));
         }
         self.conn.execute(
             "UPDATE task SET state = ?2 WHERE id = ?1",
@@ -505,7 +505,7 @@ mod tests {
         let l = db.create_local_task("L").unwrap();
         assert_eq!(l.state.as_deref(), Some("To Do"));
         db.set_state(l.id, "Done").unwrap();
-        assert!(db.set_state(l.id, "Nope").is_err());
+        assert!(db.set_state(l.id, " ").is_err());
         assert!(db.add_manual_time(id, 0, 10_000).is_err());
     }
 

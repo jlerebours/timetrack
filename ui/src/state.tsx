@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, StateDef, Task } from "./api";
 
-export const LOCAL_STATES = ["To Do", "Doing", "Done"];
 const LOCAL_CATEGORY: Record<string, string> = {
   "To Do": "Proposed",
   Doing: "InProgress",
@@ -19,7 +18,9 @@ export function useStateDefs(): StateDef[] {
 
 /** Azure state category of a task (local tasks use their own 3-state workflow). */
 export function categoryOf(t: Task, defs: StateDef[]): string | undefined {
-  if (t.source === "local") return LOCAL_CATEGORY[t.state ?? "To Do"];
+  if (t.source === "local") {
+    return defs.find((d) => d.name === t.state)?.category ?? LOCAL_CATEGORY[t.state ?? "To Do"];
+  }
   return defs.find((d) => d.item_type === t.item_type && d.name === t.state)?.category;
 }
 

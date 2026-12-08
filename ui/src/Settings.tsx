@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { Plug } from "lucide-react";
 import { api, Config } from "./api";
 import { parseAzureUrl } from "./azureUrl";
 
@@ -9,6 +10,22 @@ export function Settings() {
   const [ics, setIcs] = useState("");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
+  const [tests, setTests] = useState<Record<string, { ok: boolean; text: string } | "busy">>({});
+  const test = async (key: string, fn: () => Promise<string>) => {
+    setTests((t) => ({ ...t, [key]: "busy" }));
+    try {
+      const text = await fn();
+      setTests((t) => ({ ...t, [key]: { ok: true, text } }));
+    } catch (e) {
+      setTests((t) => ({ ...t, [key]: { ok: false, text: String(e) } }));
+    }
+  };
+  const result = (key: string) => {
+    const r = tests[key];
+    if (!r) return null;
+    if (r === "busy") return <span className="spinner" />;
+    return <span className={r.ok ? "test-ok" : "test-ko"}>{r.text}</span>;
+  };
   useEffect(() => {
     api.getConfig().then(setCfg);
   }, []);
@@ -80,6 +97,12 @@ export function Settings() {
         placeholder={cfg.has_pat ? "stored in OS keyring — leave empty to keep" : "paste your token"}
         onChange={(e) => setPat(e.target.value)}
       />
+      <p>
+        <button onClick={() => test("azure", () => api.testAzure(cfg.org, cfg.project, pat || null))}>
+          <Plug size={14} /> Test connection
+        </button>{" "}
+        {result("azure")}
+      </p>
 
       <h3>4. Closed tickets</h3>
       <p className="hint">Closed/Done tickets changed within this many days stay on the board (0 = all). Applied on the next sync.</p>
@@ -97,7 +120,11 @@ export function Settings() {
         value={cfg.team_epic}
         placeholder="DevOps"
         onChange={(e) => setCfg({ ...cfg, team_epic: e.target.value })}
-      />
+      />{" "}
+      <button onClick={() => test("epic", async () => `${(await api.teamItems()).length} open tickets found`)}>
+        <Plug size={14} /> Test epic
+      </button>{" "}
+      {result("epic")}
 
       <h3>6. Outlook calendar (meetings)</h3>
       <p className="hint">
@@ -112,6 +139,10 @@ export function Settings() {
         placeholder={cfg.has_ics ? "stored in OS keyring" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
         onChange={(e) => setIcs(e.target.value)}
       />
+      <button onClick={() => test("ics", () => api.testIcs(ics || null))}>
+        <Plug size={14} /> Test calendar
+      </button>{" "}
+      {result("ics")}
       {cfg.has_ics && (
         <button
           onClick={async () => {
