@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, fmt, StateDef, Task } from "./api";
+import { api, fmt, StateDef, Task, todayStr } from "./api";
 import { useCurrent } from "./Compact";
 import { CalendarRecap } from "./CalendarRecap";
 import { Settings } from "./Settings";
@@ -143,6 +143,8 @@ function Board() {
   const [busy, setBusy] = useState(false);
   const [logging, setLogging] = useState<number | null>(null);
   const [minutes, setMinutes] = useState("30");
+  const [logDate, setLogDate] = useState(todayStr());
+  const [logTime, setLogTime] = useState("");
   const cur = useCurrent();
 
   const refresh = useCallback(() => {
@@ -302,7 +304,7 @@ function Board() {
                               ev.preventDefault();
                               const m = Math.round(Number(minutes));
                               setLogging(null);
-                              if (m > 0) run(() => api.addTime(t.id, m), () => `Added ${m} min`);
+                              if (m > 0) run(() => api.addTime(t.id, m, logDate, logTime), () => `Added ${m} min`);
                             }}
                           >
                             <input
@@ -314,6 +316,13 @@ function Board() {
                               onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
                             />
                             min
+                            <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} />
+                            <input
+                              type="time"
+                              value={logTime}
+                              title="Optional: leave empty to count it for the whole day"
+                              onChange={(e) => setLogTime(e.target.value)}
+                            />
                             <button type="submit" className="icon" title="Add">
                               <Check size={14} />
                             </button>
@@ -325,7 +334,7 @@ function Board() {
                           <button
                             className="icon"
                             title="Log time manually without the timer"
-                            onClick={() => (setMinutes("30"), setLogging(t.id))}
+                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogTime(""), setLogging(t.id))}
                           >
                             <Plus size={14} />
                             <Timer size={14} />

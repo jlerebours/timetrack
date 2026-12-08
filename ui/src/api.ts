@@ -29,6 +29,7 @@ export interface Recap {
   total_seconds: number;
 }
 export interface DayEntry {
+  unscheduled: boolean;
   task: Task;
   start: number;
   end: number;
@@ -84,7 +85,17 @@ export const api = {
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),
-  addTime: (id: number, minutes: number) => invoke<void>("add_time", { id, minutes }),
+  /** `date` is YYYY-MM-DD; `time` (HH:MM) is optional, without it the time only counts for the day. */
+  addTime: (id: number, minutes: number, date: string, time: string) => {
+    const [day] = dayRange(date);
+    let start: number | null = null;
+    if (time) {
+      const [y, mo, d] = date.split("-").map(Number);
+      const [h, mi] = time.split(":").map(Number);
+      start = new Date(y, mo - 1, d, h, mi).getTime() / 1000;
+    }
+    return invoke<void>("add_time", { id, minutes, day, start });
+  },
   startTask: (id: number) => invoke<void>("start_task", { id }),
   stopTimer: () => invoke<void>("stop_timer"),
   current: () => invoke<Current | null>("current"),

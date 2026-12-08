@@ -34,14 +34,26 @@ export function Timeline({
   const dayTo = dayFrom + 86400;
   const clip = (s: number, e: number) => [Math.max(s, dayFrom), Math.min(e, dayTo)];
   const mBlocks: Block[] = meetings.map((m) => ({ start: m.start, end: m.end, title: m.title, kind: "meeting" }));
-  const tBlocks: Block[] = entries.map((e) => ({
+  const unscheduled = entries.filter((e) => e.unscheduled);
+  const tBlocks: Block[] = entries.filter((e) => !e.unscheduled).map((e) => ({
     start: e.start,
     end: e.end,
     title: e.task.azure_id ? `#${e.task.azure_id} ${e.task.title}` : e.task.title,
     kind: e.task.source,
   }));
   const all = [...mBlocks, ...tBlocks];
-  if (all.length === 0) return null;
+  const loose = unscheduled.length > 0 && (
+    <div className="tl-loose">
+      <span className="muted">Logged for the day (no time):</span>
+      {unscheduled.map((e, k) => (
+        <span key={k} className={`tl-chip ${e.task.source}`}>
+          {e.task.azure_id ? `#${e.task.azure_id} ` : ""}
+          {e.task.title} · {fmt(e.end - e.start)}
+        </span>
+      ))}
+    </div>
+  );
+  if (all.length === 0) return loose || null;
 
   // Show the working hours, widened to include anything outside them.
   const hour = (ts: number) => (ts - dayFrom) / 3600;
@@ -79,6 +91,8 @@ export function Timeline({
   );
 
   return (
+    <>
+    {loose}
     <div className="timeline">
       <div className="tl-axis" style={{ height: hours.length * HOUR_PX, marginTop: 22 }}>
         {hours.map((h) => (
@@ -95,5 +109,6 @@ export function Timeline({
         {column(tBlocks, "Tracked time")}
       </div>
     </div>
+    </>
   );
 }
