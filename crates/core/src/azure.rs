@@ -21,11 +21,23 @@ pub struct Ancestor {
     pub parent: Option<i64>,
 }
 
-pub fn wiql_query(project: &str) -> String {
+/// Open items plus items closed within `closed_days` (0 = every closed item). Removed items are never listed.
+pub fn wiql_query(project: &str, closed_days: u32) -> String {
+    let closed = if closed_days == 0 {
+        String::new()
+    } else {
+        format!(
+            " OR ([System.State] IN ('Closed','Done') AND [System.ChangedDate] >= @Today - {closed_days})"
+        )
+    };
+    let scope = if closed_days == 0 {
+        "[System.State] <> 'Removed'".to_string()
+    } else {
+        format!("([System.State] NOT IN ('Closed','Done','Removed'){closed})")
+    };
     format!(
         "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{}' \
-         AND [System.AssignedTo] = @Me AND [System.State] NOT IN ('Closed','Done','Removed') \
-         ORDER BY [System.ChangedDate] DESC",
+         AND [System.AssignedTo] = @Me AND {scope} ORDER BY [System.ChangedDate] DESC",
         project.replace('\'', "''")
     )
 }
@@ -148,7 +160,7 @@ impl Client {
     }
 
     /// Work items assigned to me that are terminal nodes of the hierarchy, with their ancestor titles.
-    pub fn fetch_assigned(&self) -> Result<Vec<AzureItem>> {
+    pub fn fetch_assigned(&self, closed_days: u32) -> Result<Vec<AzureItem>> {
         let wiql = json_body(
             ureq::post(&format!(
                 "{}/{}/_apis/wit/wiql?{API}",
@@ -156,7 +168,7 @@ impl Client {
                 self.project
             ))
             .set("Authorization", &self.auth)
-            .send_json(json!({"query": wiql_query(&self.project)}))
+            .send_json(json!({"query": wiql_query(&self.project, closed_days)}))
             .map_err(map_err)?,
         )?;
         let ids: Vec<i64> = wiql["workItems"]
@@ -260,8 +272,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wiql_closed_window() {
+        assert!(wiql_query("P", 7).contains("@Today - 7"));
+        assert!(!wiql_query("P", 0).contains("@Today"));
+    }
+
+    #[test]
     fn wiql_escapes_quotes() {
-        assert!(wiql_query("O'Brien").contains("'O''Brien'"));
+        assert!(wiql_query("O'Brien", 7).contains("'O''Brien'"));
     }
 
     #[test]

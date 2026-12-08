@@ -4,7 +4,7 @@ import { api, Config } from "./api";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7 });
   const [pat, setPat] = useState("");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
@@ -80,11 +80,22 @@ export function Settings() {
         onChange={(e) => setPat(e.target.value)}
       />
 
+      <h3>4. Closed tickets</h3>
+      <p className="hint">Closed/Done tickets changed within this many days stay on the board (0 = all). Applied on the next sync.</p>
+      <input
+        type="number"
+        min={0}
+        value={cfg.closed_days}
+        onChange={(e) => setCfg({ ...cfg, closed_days: Math.max(0, Number(e.target.value) || 0) })}
+      />{" "}
+      days
+
       <p>
         <button
           onClick={async () => {
             try {
               await api.saveConfig(cfg.org, cfg.project, pat || null);
+              await api.setClosedDays(cfg.closed_days);
               setPat("");
               setCfg(await api.getConfig());
               setMsg("Saved. Now use “Sync Azure” in the Board tab.");

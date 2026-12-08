@@ -32,12 +32,14 @@ export interface Config {
   org: string;
   project: string;
   has_pat: boolean;
+  closed_days: number;
 }
 
 export const api = {
   getConfig: () => invoke<Config>("get_config"),
   saveConfig: (org: string, project: string, pat: string | null) =>
     invoke<void>("save_config", { org, project, pat }),
+  setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),

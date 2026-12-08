@@ -40,6 +40,7 @@ struct Config {
     org: String,
     project: String,
     has_pat: bool,
+    closed_days: u32,
 }
 
 fn client(db: &Db) -> CmdResult<Client> {
@@ -52,6 +53,19 @@ fn client(db: &Db) -> CmdResult<Client> {
     Ok(Client::new(&org, &project, &pat))
 }
 
+fn closed_days_of(db: &Db) -> u32 {
+    db.get_setting("closed_days")
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7)
+}
+
+#[tauri::command]
+fn set_closed_days(state: State<AppState>, days: u32) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_setting("closed_days", &days.to_string()).map_err(e)
+}
+
 #[tauri::command]
 fn get_config(state: State<AppState>) -> CmdResult<Config> {
     let db = state.db.lock().map_err(e)?;
@@ -59,6 +73,7 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         org: db.get_setting("org").map_err(e)?.unwrap_or_default(),
         project: db.get_setting("project").map_err(e)?.unwrap_or_default(),
         has_pat: get_pat().is_some(),
+        closed_days: closed_days_of(&db),
     })
 }
 
@@ -116,8 +131,13 @@ async fn sync_azure(app: AppHandle) -> CmdResult<usize> {
         let db = state.db.lock().map_err(e)?;
         client(&db)?
     };
+    let closed_days = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        closed_days_of(&db)
+    };
     let (items, states) = tauri::async_runtime::spawn_blocking(move || {
-        let items = client.fetch_assigned()?;
+        let items = client.fetch_assigned(closed_days)?;
         let mut types: Vec<String> = items.iter().map(|i| i.item_type.clone()).collect();
         types.sort();
         types.dedup();
@@ -250,6 +270,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,
+            set_closed_days,
             list_tasks,
             add_local_task,
             archive_task,
