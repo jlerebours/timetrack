@@ -244,6 +244,9 @@ function Board() {
                             onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
                           />
                           min <button type="submit">OK</button>
+                          <button type="button" title="Cancel" onClick={() => setLogging(null)}>
+                            ✕
+                          </button>
                         </form>
                       ) : (
                         <button
