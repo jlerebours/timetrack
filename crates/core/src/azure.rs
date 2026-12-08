@@ -264,9 +264,14 @@ impl Client {
             .unwrap_or(&[])
             .iter()
             .filter_map(|w| w["id"].as_i64())
+            .take(40)
+            .collect();
+        let items: Vec<Value> = self
+            .get_items(&ids, "$expand=relations")?
+            .into_iter()
+            .filter(is_leaf)
             .take(15)
             .collect();
-        let items = self.get_items(&ids, "$expand=relations")?;
         let ancestors = self.load_ancestors(&items)?;
         Ok(items.iter().filter_map(|w| parse_item(&self.org, w, &ancestors)).collect())
     }
