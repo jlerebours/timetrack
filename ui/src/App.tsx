@@ -85,6 +85,10 @@ function Board() {
   const [msg, setMsg] = useState("");
   const [defs, setDefs] = useState<StateDef[]>([]);
   const [over, setOver] = useState<string | null>(null);
+  const [closed, setClosed] = useState(7);
+  useEffect(() => {
+    api.getConfig().then((c) => setClosed(c.closed_days));
+  }, []);
   const cur = useCurrent();
 
   const refresh = useCallback(() => {
@@ -131,6 +135,24 @@ function Board() {
           placeholder="Quick add a local task…"
         />
         <button type="submit">Add</button>
+        <select
+          title="Closed tickets to keep on the board"
+          value={closed}
+          onChange={(e) =>
+            run(async () => {
+              const d = Number(e.target.value);
+              setClosed(d);
+              await api.setClosedDays(d);
+              return api.syncAzure();
+            }, (n) => `Synced ${n} work items`)
+          }
+        >
+          {[...new Set([1, 7, 14, 30, 0, closed])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((d) => (
+            <option key={d} value={d}>
+              {d === 0 ? "closed: all" : `closed: ${d}d`}
+            </option>
+          ))}
+        </select>
         <button type="button" onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
           Sync Azure
         </button>
