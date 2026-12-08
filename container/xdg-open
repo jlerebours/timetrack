@@ -1,0 +1,4 @@
+#!/bin/sh
+# Container shim: forward URLs to the host browser through a FIFO watched by dev.sh.
+[ -p /tmp/open/fifo ] && printf '%s\n' "$1" > /tmp/open/fifo
+exit 0
