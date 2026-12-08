@@ -9,6 +9,7 @@ use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 
 struct AppState {
     db: Mutex<Db>,
+    ics_cache: Mutex<Option<(std::time::Instant, String)>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -35,6 +36,52 @@ fn get_pat() -> Option<String> {
     pat_entry().ok()?.get_password().ok()
 }
 
+const ICS_USER: &str = "outlook-ics-url";
+
+fn get_ics_url() -> Option<String> {
+    keyring::Entry::new(KEYRING_SERVICE, ICS_USER).ok()?.get_password().ok().filter(|u| !u.is_empty())
+}
+
+/// Stores the published calendar URL (a secret link) in the keyring; empty clears it.
+#[tauri::command]
+fn save_ics(state: State<AppState>, url: String) -> CmdResult<()> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, ICS_USER).map_err(e)?;
+    let url = url.trim();
+    if url.is_empty() {
+        let _ = entry.delete_credential();
+    } else {
+        entry.set_password(url).map_err(e)?;
+    }
+    *state.ics_cache.lock().map_err(e)? = None;
+    Ok(())
+}
+
+/// Meetings overlapping [from, to) from the published ICS calendar (cached for 5 minutes).
+#[tauri::command]
+async fn meetings(app: AppHandle, from: i64, to: i64) -> CmdResult<Vec<timetrack_core::ics::Meeting>> {
+    let Some(url) = get_ics_url() else { return Ok(Vec::new()) };
+    let cached = {
+        let state = app.state::<AppState>();
+        let cache = state.ics_cache.lock().map_err(e)?;
+        cache
+            .as_ref()
+            .filter(|(t, _)| t.elapsed().as_secs() < 300)
+            .map(|(_, body)| body.clone())
+    };
+    let body = match cached {
+        Some(b) => b,
+        None => {
+            let body = tauri::async_runtime::spawn_blocking(move || timetrack_core::ics::fetch(&url))
+            .await
+            .map_err(e)??;
+            let state = app.state::<AppState>();
+            *state.ics_cache.lock().map_err(e)? = Some((std::time::Instant::now(), body.clone()));
+            body
+        }
+    };
+    Ok(timetrack_core::ics::meetings_between(&body, from, to))
+}
+
 #[derive(Serialize)]
 struct Config {
     org: String,
@@ -42,6 +89,7 @@ struct Config {
     has_pat: bool,
     closed_days: u32,
     team_epic: String,
+    has_ics: bool,
 }
 
 fn client(db: &Db) -> CmdResult<Client> {
@@ -125,6 +173,7 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         has_pat: get_pat().is_some(),
         closed_days: closed_days_of(&db),
         team_epic: team_epic_of(&db),
+        has_ics: get_ics_url().is_some(),
     })
 }
 
@@ -324,7 +373,7 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = Db::open(&dir.join("timetrack.db"))?;
-            app.manage(AppState { db: Mutex::new(db) });
+            app.manage(AppState { db: Mutex::new(db), ics_cache: Mutex::new(None) });
 
             let main_item = MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?;
             let compact_item = MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?;
@@ -353,6 +402,8 @@ fn main() {
             save_config,
             set_closed_days,
             set_team_epic,
+            save_ics,
+            meetings,
             team_items,
             assign_item,
             list_tasks,
