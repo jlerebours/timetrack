@@ -66,6 +66,9 @@ pub struct StateDef {
     pub ord: i64,
 }
 
+/// Workflow of local-only tasks, in board order.
+pub const LOCAL_STATES: [&str; 3] = ["To Do", "Doing", "Done"];
+
 const TASK_COLS: &str = "t.id, t.source, t.azure_id, t.title, t.state, t.url, t.pushed_seconds, \
      COALESCE((SELECT SUM(e.ended_at - e.started_at) FROM time_entry e \
                WHERE e.task_id = t.id AND e.ended_at IS NOT NULL), 0), \
@@ -131,6 +134,10 @@ impl Db {
         db.add_column_if_missing("priority", "INTEGER")?;
         db.add_column_if_missing("rank", "REAL")?;
         db.add_column_if_missing("context", "TEXT")?;
+        db.conn.execute(
+            "UPDATE task SET state = 'To Do' WHERE source = 'local' AND state IS NULL",
+            [],
+        )?;
         Ok(db)
     }
 
@@ -170,7 +177,7 @@ impl Db {
             return Err(Error::Invalid("title is empty".into()));
         }
         self.conn.execute(
-            "INSERT INTO task (source, title) VALUES ('local', ?1)",
+            "INSERT INTO task (source, title, state) VALUES ('local', ?1, 'To Do')",
             [title],
         )?;
         self.get_task(self.conn.last_insert_rowid())
@@ -376,6 +383,10 @@ impl Db {
     }
 
     pub fn set_state(&self, task_id: i64, state: &str) -> Result<()> {
+        let task = self.get_task(task_id)?;
+        if task.source == "local" && !LOCAL_STATES.contains(&state) {
+            return Err(Error::Invalid(format!("unknown local state: {state}")));
+        }
         self.conn.execute(
             "UPDATE task SET state = ?2 WHERE id = ?1",
             params![task_id, state],
@@ -491,6 +502,10 @@ mod tests {
         assert!(db.can_push(&t(&db)).unwrap() && db.can_start(&t(&db)).unwrap());
         db.add_manual_time(id, 1800, 10_000).unwrap();
         assert_eq!(t(&db).total_seconds, 1800);
+        let l = db.create_local_task("L").unwrap();
+        assert_eq!(l.state.as_deref(), Some("To Do"));
+        db.set_state(l.id, "Done").unwrap();
+        assert!(db.set_state(l.id, "Nope").is_err());
         assert!(db.add_manual_time(id, 0, 10_000).is_err());
     }
 

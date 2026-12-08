@@ -1,0 +1,29 @@
+import { useEffect, useState } from "react";
+import { api, StateDef, Task } from "./api";
+
+export const LOCAL_STATES = ["To Do", "Doing", "Done"];
+const LOCAL_CATEGORY: Record<string, string> = {
+  "To Do": "Proposed",
+  Doing: "InProgress",
+  Done: "Completed",
+};
+export const CATEGORY_ORDER = ["Proposed", "InProgress", "Resolved", "Completed"];
+
+export function useStateDefs(): StateDef[] {
+  const [defs, setDefs] = useState<StateDef[]>([]);
+  useEffect(() => {
+    api.boardStates().then(setDefs).catch(() => {});
+  }, []);
+  return defs;
+}
+
+/** Azure state category of a task (local tasks use their own 3-state workflow). */
+export function categoryOf(t: Task, defs: StateDef[]): string | undefined {
+  if (t.source === "local") return LOCAL_CATEGORY[t.state ?? "To Do"];
+  return defs.find((d) => d.item_type === t.item_type && d.name === t.state)?.category;
+}
+
+export function StateBadge({ task, defs }: { task: Task; defs: StateDef[] }) {
+  const cat = categoryOf(task, defs) ?? "Unknown";
+  return <span className={`state cat-${cat}`}>{task.state ?? "?"}</span>;
+}
