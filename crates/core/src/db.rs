@@ -40,7 +40,7 @@ pub struct Recap {
     pub total_seconds: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct AzureItem {
     pub id: i64,
     pub title: String,

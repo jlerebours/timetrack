@@ -33,6 +33,18 @@ export interface Config {
   project: string;
   has_pat: boolean;
   closed_days: number;
+  team_epic: string;
+}
+export interface TeamItem {
+  id: number;
+  title: string;
+  state: string;
+  url: string;
+  item_type: string;
+  priority: number | null;
+  context: string;
+  assignee: string | null;
+  assignee_id: string | null;
 }
 
 export const api = {
@@ -40,6 +52,9 @@ export const api = {
   saveConfig: (org: string, project: string, pat: string | null) =>
     invoke<void>("save_config", { org, project, pat }),
   setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
+  setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
+  teamItems: () => invoke<TeamItem[]>("team_items"),
+  assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),

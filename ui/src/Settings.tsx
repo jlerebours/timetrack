@@ -4,7 +4,7 @@ import { api, Config } from "./api";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7 });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps" });
   const [pat, setPat] = useState("");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
@@ -90,12 +90,21 @@ export function Settings() {
       />{" "}
       days
 
+      <h3>5. Team epic</h3>
+      <p className="hint">Title of the Epic whose tickets you dispatch to your team (see the Team tab).</p>
+      <input
+        value={cfg.team_epic}
+        placeholder="DevOps"
+        onChange={(e) => setCfg({ ...cfg, team_epic: e.target.value })}
+      />
+
       <p>
         <button
           onClick={async () => {
             try {
               await api.saveConfig(cfg.org, cfg.project, pat || null);
               await api.setClosedDays(cfg.closed_days);
+              await api.setTeamEpic(cfg.team_epic);
               setPat("");
               setCfg(await api.getConfig());
               setMsg("Saved. Now use “Sync Azure” in the Board tab.");

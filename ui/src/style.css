@@ -119,3 +119,9 @@ button.stop { color: #ff8a80; }
 tr.local-row { background: #2a2536; }
 form.inline { display: inline-flex; align-items: center; gap: 2px; }
 form.inline input { min-width: 0; width: 52px; }
+
+.team .check { display: inline-flex; align-items: center; gap: 4px; }
+.team .check input { min-width: 0; margin: 0; }
+.team-table td { vertical-align: top; }
+.team-table .assign { white-space: nowrap; }
+.team-table .assign input { min-width: 0; width: 150px; }

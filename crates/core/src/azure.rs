@@ -15,6 +15,14 @@ pub struct Client {
     auth: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TeamItem {
+    #[serde(flatten)]
+    pub item: AzureItem,
+    pub assignee: Option<String>,
+    pub assignee_id: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Ancestor {
     pub title: String,
@@ -211,6 +219,14 @@ impl Client {
             .filter(is_leaf)
             .collect();
 
+        let ancestors = self.load_ancestors(&leaves)?;
+        Ok(leaves
+            .iter()
+            .filter_map(|w| parse_item(&self.org, w, &ancestors))
+            .collect())
+    }
+
+    fn load_ancestors(&self, leaves: &[Value]) -> Result<HashMap<i64, Ancestor>> {
         let mut ancestors: HashMap<i64, Ancestor> = HashMap::new();
         let mut pending: Vec<i64> = leaves
             .iter()
@@ -233,10 +249,92 @@ impl Client {
                 }
             }
         }
+        Ok(ancestors)
+    }
+
+    /// Open terminal items under the epic titled `epic_title` (any assignee), to dispatch to the team.
+    pub fn fetch_team(&self, epic_title: &str, hidden: &[String]) -> Result<Vec<TeamItem>> {
+        let post = |q: String| -> Result<Value> {
+            json_body(
+                ureq::post(&format!("{}/{}/_apis/wit/wiql?{API}", self.base(), self.project))
+                    .set("Authorization", &self.auth)
+                    .send_json(json!({ "query": q }))
+                    .map_err(map_err)?,
+            )
+        };
+        let found = post(format!(
+            "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{}' \
+             AND [System.WorkItemType] = 'Epic' AND [System.Title] = '{}' AND [System.State] <> 'Removed'",
+            self.project.replace('\'', "''"),
+            epic_title.replace('\'', "''")
+        ))?;
+        let epics: Vec<i64> = found["workItems"]
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|w| w["id"].as_i64())
+            .collect();
+        if epics.is_empty() {
+            return Err(Error::Azure(format!("No epic titled '{epic_title}' found")));
+        }
+        let mut ids: Vec<i64> = Vec::new();
+        for epic in &epics {
+            let links = post(format!(
+                "SELECT [System.Id] FROM WorkItemLinks WHERE [Source].[System.Id] = {epic} \
+                 AND [System.Links.LinkType] = 'System.LinkTypes.Hierarchy-Forward' MODE (Recursive)"
+            ))?;
+            ids.extend(
+                links["workItemRelations"]
+                    .as_array()
+                    .map(|a| a.as_slice())
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|r| r["target"]["id"].as_i64()),
+            );
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|i| !epics.contains(i));
+        let leaves: Vec<Value> = self
+            .get_items(&ids, "$expand=relations")?
+            .into_iter()
+            .filter(is_leaf)
+            .filter(|w| {
+                let st = w["fields"]["System.State"].as_str().unwrap_or("");
+                !hidden.iter().any(|h| h == st)
+            })
+            .collect();
+        let ancestors = self.load_ancestors(&leaves)?;
         Ok(leaves
             .iter()
-            .filter_map(|w| parse_item(&self.org, w, &ancestors))
+            .filter_map(|w| {
+                let item = parse_item(&self.org, w, &ancestors)?;
+                let who = &w["fields"]["System.AssignedTo"];
+                Some(TeamItem {
+                    item,
+                    assignee: who["displayName"].as_str().map(String::from),
+                    assignee_id: who["uniqueName"].as_str().map(String::from),
+                })
+            })
             .collect())
+    }
+
+    /// Email/account of the PAT owner.
+    pub fn me(&self) -> Result<String> {
+        let b = self.get(&format!("{}/_apis/connectionData", self.base()))?;
+        b["authenticatedUser"]["properties"]["Account"]["$value"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| Error::Azure("cannot determine current user".into()))
+    }
+
+    /// Assigns the work item to `who` (email/unique name); empty string unassigns.
+    pub fn assign(&self, work_item_id: i64, who: &str) -> Result<()> {
+        self.patch(
+            work_item_id,
+            json!([{"op": "add", "path": "/fields/System.AssignedTo", "value": who}]),
+        )
     }
 
     /// Workflow states of a work item type (e.g. "User Story"), in workflow order.

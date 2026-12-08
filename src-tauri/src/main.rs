@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent};
-use timetrack_core::azure::Client;
+use timetrack_core::azure::{Client, TeamItem};
 use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 
 struct AppState {
@@ -41,6 +41,7 @@ struct Config {
     project: String,
     has_pat: bool,
     closed_days: u32,
+    team_epic: String,
 }
 
 fn client(db: &Db) -> CmdResult<Client> {
@@ -61,6 +62,55 @@ fn closed_days_of(db: &Db) -> u32 {
         .unwrap_or(7)
 }
 
+fn team_epic_of(db: &Db) -> String {
+    db.get_setting("team_epic")
+        .ok()
+        .flatten()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "DevOps".into())
+}
+
+#[tauri::command]
+fn set_team_epic(state: State<AppState>, title: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_setting("team_epic", title.trim()).map_err(e)
+}
+
+#[tauri::command]
+async fn team_items(app: AppHandle) -> CmdResult<Vec<TeamItem>> {
+    let (client, epic, hidden) = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        let mut hidden = db.states_in_category("Completed").map_err(e)?;
+        hidden.extend(db.states_in_category("Removed").map_err(e)?);
+        hidden.extend(["Closed", "Done", "Removed"].map(String::from));
+        (client(&db)?, team_epic_of(&db), hidden)
+    };
+    tauri::async_runtime::spawn_blocking(move || client.fetch_team(&epic, &hidden))
+        .await
+        .map_err(e)?
+        .map_err(e)
+}
+
+/// Assigns a ticket; `who` = None assigns to the PAT owner, empty string unassigns.
+#[tauri::command]
+async fn assign_item(app: AppHandle, id: i64, who: Option<String>) -> CmdResult<()> {
+    let client = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        client(&db)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let who = match who {
+            Some(w) => w,
+            None => client.me()?,
+        };
+        client.assign(id, &who)
+    })
+    .await
+    .map_err(e)?
+    .map_err(e)
+}
+
 #[tauri::command]
 fn set_closed_days(state: State<AppState>, days: u32) -> CmdResult<()> {
     state.db.lock().map_err(e)?.set_setting("closed_days", &days.to_string()).map_err(e)
@@ -74,6 +124,7 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         project: db.get_setting("project").map_err(e)?.unwrap_or_default(),
         has_pat: get_pat().is_some(),
         closed_days: closed_days_of(&db),
+        team_epic: team_epic_of(&db),
     })
 }
 
@@ -301,6 +352,9 @@ fn main() {
             get_config,
             save_config,
             set_closed_days,
+            set_team_epic,
+            team_items,
+            assign_item,
             list_tasks,
             add_local_task,
             archive_task,
