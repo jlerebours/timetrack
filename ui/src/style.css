@@ -208,3 +208,9 @@ form.inline .duration input.dur-input { width: 64px; min-width: 0; text-align: c
 .dialog .chip { padding: 2px 10px; border-radius: 999px; }
 .dialog .chip.on { background: var(--accent, #4f8cff); color: #fff; }
 .dialog input[type=date] { width: auto; }
+
+.dialog { box-sizing: border-box; max-width: calc(100vw - 24px); }
+.dialog .row { flex-wrap: wrap; }
+.dialog .row.actions { justify-content: flex-end; }
+.dialog form input[type=date], .dialog input[type=date] { width: 150px; min-width: 0; flex: 0 1 150px; }
+.dialog .duration { flex-wrap: wrap; }
