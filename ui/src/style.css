@@ -214,3 +214,8 @@ form.inline .duration input.dur-input { width: 64px; min-width: 0; text-align: c
 .dialog .row.actions { justify-content: flex-end; }
 .dialog form input[type=date], .dialog input[type=date] { width: 150px; min-width: 0; flex: 0 1 150px; }
 .dialog .duration { flex-wrap: wrap; }
+
+.panel { border: 1px solid #ffffff1a; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.panel h3 { margin: 0 0 8px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.panel .slots { margin: 0; }
+.panel .slot { background: #ffffff08; }

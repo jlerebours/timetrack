@@ -221,13 +221,13 @@ export function Planning() {
             {syncError ? `error: ${syncError}` : syncedAt ? `synced ${clock(syncedAt.getTime() / 1000)}` : ""}
           </span>
         </div>
-        <div className="slot todo">
-          <h4>
+        <section className="panel">
+          <h3>
             Todo
             <button className="round" title="Add a todo" onClick={() => (setAdding("TODO"), setPicked(null))}>
               <Plus size={16} />
             </button>
-          </h4>
+          </h3>
           {adding === "TODO" && (
             <Picker tasks={tasks} allowNew onPick={planTodo} onCancel={closePicker} />
           )}
@@ -244,8 +244,9 @@ export function Planning() {
             </div>
           ))}
           {plans.length === 0 && adding !== "TODO" && <p className="muted">Nothing planned.</p>}
-        </div>
-        <h4 className="section-title">Time tracking</h4>
+        </section>
+        <section className="panel">
+        <h3>Time tracking</h3>
         <div className="slots">
           {SLOTS.map((sl) => {
             const ms = meetings.filter((m) => slotOf(m.start) === sl.id);
@@ -348,6 +349,7 @@ export function Planning() {
             );
           })}
         </div>
+        </section>
       </div>
     </section>
   );
