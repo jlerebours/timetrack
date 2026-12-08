@@ -86,6 +86,7 @@ function Board() {
   const [defs, setDefs] = useState<StateDef[]>([]);
   const [over, setOver] = useState<string | null>(null);
   const [closed, setClosed] = useState(7);
+  const [busy, setBusy] = useState(false);
   const [logging, setLogging] = useState<number | null>(null);
   const [minutes, setMinutes] = useState("30");
   useEffect(() => {
@@ -112,13 +113,15 @@ function Board() {
   }, [refresh, cur?.task.id]);
 
   const run = async (fn: () => Promise<unknown>, ok?: (r: any) => string) => {
+    setBusy(true);
     try {
       const r = await fn();
       setMsg(ok ? ok(r) : "");
     } catch (e) {
       setMsg(String(e));
     }
-    refresh();
+    await refresh();
+    setBusy(false);
   };
 
   return (
@@ -138,6 +141,7 @@ function Board() {
         />
         <button type="submit">Add</button>
         <select
+          disabled={busy}
           title="Closed tickets to keep on the board"
           value={closed}
           onChange={(e) =>
@@ -155,9 +159,10 @@ function Board() {
             </option>
           ))}
         </select>
-        <button type="button" onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
+        <button type="button" disabled={busy} onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
           Sync Azure
         </button>
+        {busy && <span className="spinner" title="Working…" />}
       </form>
       {msg && <p className="msg">{msg}</p>}
       <div className="board">
