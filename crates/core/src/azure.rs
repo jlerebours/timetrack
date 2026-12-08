@@ -258,7 +258,7 @@ impl Client {
                 .send_json(json!({ "query": query }))
                 .map_err(map_err)?,
         )?;
-        let ids: Vec<i64> = wiql["workItems"]
+        let mut ids: Vec<i64> = wiql["workItems"]
             .as_array()
             .map(|a| a.as_slice())
             .unwrap_or(&[])
@@ -266,6 +266,26 @@ impl Client {
             .filter_map(|w| w["id"].as_i64())
             .take(40)
             .collect();
+        // Descendants of any item whose title matches, so searching a parent name finds its tasks.
+        let tree = json_body(
+            ureq::post(&format!("{}/{}/_apis/wit/wiql?{API}", self.base(), self.project))
+                .set("Authorization", &self.auth)
+                .send_json(json!({ "query": format!(
+                    "SELECT [System.Id] FROM WorkItemLinks WHERE [Source].[System.TeamProject] = '{}' \
+                     AND [Source].[System.Title] CONTAINS '{}' \
+                     AND [System.Links.LinkType] = 'System.LinkTypes.Hierarchy-Forward' MODE (Recursive)",
+                    self.project.replace('\'', "''"),
+                    text.replace('\'', "''"),
+                ) }))
+                .map_err(map_err)?,
+        )?;
+        for r in tree["workItemRelations"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            if let Some(id) = r["target"]["id"].as_i64() {
+                if !ids.contains(&id) && ids.len() < 200 {
+                    ids.push(id);
+                }
+            }
+        }
         let items: Vec<Value> = self
             .get_items(&ids, "$expand=relations")?
             .into_iter()
