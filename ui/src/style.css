@@ -127,7 +127,7 @@ form.inline { display: inline-flex; align-items: center; gap: 2px; }
 form.inline input { min-width: 0; width: 52px; }
 
 .team .check { display: inline-flex; align-items: center; gap: 4px; }
-.team .check input { min-width: 0; margin: 0; }
+.team .check input { min-width: 0; width: auto; display: inline-block; margin: 0; padding: 0; }
 .team-table td { vertical-align: top; }
 .team-table .assign { white-space: nowrap; }
 .team-table .assign input { min-width: 0; width: 150px; }
@@ -173,3 +173,7 @@ textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
 .team-filters .grow { flex: 1; }
 form.plan-add { display: flex; width: 100%; margin-bottom: 8px; }
 form.plan-add input[list] { flex: 1; width: auto; }
+
+.slot-add { width: 100%; margin-top: 8px; padding: 10px; font-size: 22px; line-height: 1; border: 2px dashed #ffffff44; background: transparent; cursor: pointer; }
+.slot-add:hover { background: #2f6fb833; border-color: #2f6fb8; }
+.slot h4 { font-size: 15px; display: flex; align-items: baseline; gap: 8px; }

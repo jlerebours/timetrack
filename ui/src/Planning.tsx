@@ -230,14 +230,16 @@ export function Planning() {
               <div key={sl.id} className="slot">
                 <h4>
                   {sl.label} <small>{total > 0 ? fmt(total) : ""}</small>
-                  <button
-                    className="icon"
-                    title={`Plan a task for ${sl.id}`}
-                    onClick={() => (setAddTitle(""), setAdding(adding === sl.id ? null : sl.id))}
-                  >
-                    <Plus size={14} /> {sl.id}
-                  </button>
                 </h4>
+                {adding !== sl.id && (
+                  <button
+                    className="slot-add"
+                    title={`Plan a task for ${sl.label.toLowerCase()}`}
+                    onClick={() => (setAddTitle(""), setAdding(sl.id))}
+                  >
+                    <Plus size={22} />
+                  </button>
+                )}
                 {adding === sl.id && (
                   <form className="inline plan-add" onSubmit={(ev) => addPlanned(ev, sl.id)}>
                     <input
