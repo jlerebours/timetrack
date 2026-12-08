@@ -62,7 +62,8 @@ export const api = {
   teamItems: () => invoke<TeamItem[]>("team_items"),
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
   saveIcs: (url: string) => invoke<void>("save_ics", { url }),
-  meetings: (from: number, to: number) => invoke<Meeting[]>("meetings", { from, to }),
+  meetings: (from: number, to: number, force = false) =>
+    invoke<Meeting[]>("meetings", { from, to, force }),
   testAzure: (org: string, project: string, pat: string | null) =>
     invoke<string>("test_azure", { org, project, pat }),
   testIcs: (url: string | null) => {

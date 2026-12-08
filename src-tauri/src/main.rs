@@ -86,16 +86,16 @@ async fn test_ics(url: Option<String>, from: i64, to: i64) -> CmdResult<String> 
     .map_err(e)?
 }
 
-/// Meetings overlapping [from, to) from the published ICS calendar (cached for 5 minutes).
+/// Meetings overlapping [from, to) from the published ICS calendar (cached for 1 hour unless `force`).
 #[tauri::command]
-async fn meetings(app: AppHandle, from: i64, to: i64) -> CmdResult<Vec<timetrack_core::ics::Meeting>> {
+async fn meetings(app: AppHandle, from: i64, to: i64, force: Option<bool>) -> CmdResult<Vec<timetrack_core::ics::Meeting>> {
     let Some(url) = get_ics_url() else { return Ok(Vec::new()) };
     let cached = {
         let state = app.state::<AppState>();
         let cache = state.ics_cache.lock().map_err(e)?;
         cache
             .as_ref()
-            .filter(|(t, _)| t.elapsed().as_secs() < 300)
+            .filter(|(t, _)| !force.unwrap_or(false) && t.elapsed().as_secs() < 3600)
             .map(|(_, body)| body.clone())
     };
     let body = match cached {
