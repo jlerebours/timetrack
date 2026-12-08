@@ -131,8 +131,9 @@ export function Settings() {
       </button>{" "}
       {result("epic")}
       <p className="hint">
-        Your team: the Team tab only proposes these people (everyone seen on the Epic if the list is empty). Type a
-        name or email to pick from the Epic's people, or enter a full email.
+        Your team: the Team tab only proposes these people (everyone seen on the Epic if the list is empty). You do
+        not need to add yourself: the “Me” button always works. Type a name or email to pick from the Epic's people,
+        or enter a full email.
       </p>
       <div className="chips">
         {team.map((m) => (
