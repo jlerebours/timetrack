@@ -251,15 +251,15 @@ fn start_task(state: State<AppState>, id: i64) -> CmdResult<()> {
 }
 
 /// Adds a finished time entry (minutes) without running the timer, on the day starting at `day`
-/// (unix seconds), at `start` if given, else unscheduled.
+/// (unix seconds).
 #[tauri::command]
-fn add_time(state: State<AppState>, id: i64, minutes: i64, day: i64, start: Option<i64>) -> CmdResult<()> {
+fn add_time(state: State<AppState>, id: i64, minutes: i64, start: i64) -> CmdResult<()> {
     let db = state.db.lock().map_err(e)?;
     let task = db.get_task(id).map_err(e)?;
     if !db.can_log(&task).map_err(e)? {
         return Err("Time cannot be logged on a ticket that is still new".into());
     }
-    db.add_manual_time(id, minutes * 60, start.unwrap_or(day), start.is_none()).map_err(e)
+    db.add_manual_time(id, minutes * 60, start).map_err(e)
 }
 
 #[tauri::command]
@@ -275,6 +275,36 @@ fn current(state: State<AppState>) -> CmdResult<Option<Current>> {
 #[tauri::command]
 fn day_entries(state: State<AppState>, from: i64, to: i64) -> CmdResult<Vec<timetrack_core::db::DayEntry>> {
     state.db.lock().map_err(e)?.day_entries(from, to, now()).map_err(e)
+}
+
+#[tauri::command]
+fn update_entry(state: State<AppState>, id: i64, minutes: i64, start: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.update_entry(id, minutes * 60, start).map_err(e)
+}
+
+#[tauri::command]
+fn delete_entry(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.delete_entry(id).map_err(e)
+}
+
+#[tauri::command]
+fn add_plan(state: State<AppState>, id: i64, day: String, slot: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.add_plan(id, &day, &slot).map_err(e)
+}
+
+#[tauri::command]
+fn list_plans(state: State<AppState>, day: String) -> CmdResult<Vec<timetrack_core::db::PlanItem>> {
+    state.db.lock().map_err(e)?.list_plans(&day).map_err(e)
+}
+
+#[tauri::command]
+fn move_plan(state: State<AppState>, id: i64, slot: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.move_plan(id, &slot).map_err(e)
+}
+
+#[tauri::command]
+fn delete_plan(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.delete_plan(id).map_err(e)
 }
 
 #[tauri::command]
@@ -479,6 +509,12 @@ fn main() {
             current,
             recap,
             day_entries,
+            update_entry,
+            delete_entry,
+            add_plan,
+            list_plans,
+            move_plan,
+            delete_plan,
             sync_azure,
             board_states,
             move_task,

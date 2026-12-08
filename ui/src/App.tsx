@@ -19,9 +19,9 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, fmt, StateDef, Task, todayStr } from "./api";
+import { api, fmt, Slot, StateDef, Task, todayStr } from "./api";
 import { useCurrent } from "./Compact";
-import { CalendarRecap } from "./CalendarRecap";
+import { Planning } from "./Planning";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
 import { CATEGORY_ORDER, categoryOf } from "./state";
@@ -31,7 +31,7 @@ type Tab = "board" | "team" | "recap" | "settings";
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "board", label: "Board", icon: <KanbanSquare size={15} /> },
   { id: "team", label: "Team", icon: <Users size={15} /> },
-  { id: "recap", label: "Recap", icon: <CalendarDays size={15} /> },
+  { id: "recap", label: "Planning", icon: <CalendarDays size={15} /> },
   { id: "settings", label: "Settings", icon: <SettingsIcon size={15} /> },
 ];
 
@@ -42,7 +42,7 @@ export function Main() {
       <TitleBar tab={tab} setTab={setTab} />
       {tab === "board" && <Board />}
       {tab === "team" && <Team />}
-      {tab === "recap" && <CalendarRecap />}
+      {tab === "recap" && <Planning />}
       {tab === "settings" && <Settings />}
     </div>
   );
@@ -144,7 +144,7 @@ function Board() {
   const [logging, setLogging] = useState<number | null>(null);
   const [minutes, setMinutes] = useState("30");
   const [logDate, setLogDate] = useState(todayStr());
-  const [logTime, setLogTime] = useState("");
+  const [logSlot, setLogSlot] = useState<Slot>(new Date().getHours() < 13 ? "AM" : "PM");
   const cur = useCurrent();
 
   const refresh = useCallback(() => {
@@ -254,7 +254,7 @@ function Board() {
                 const running = cur?.task.id === t.id;
                 const unpushed = t.total_seconds - t.pushed_seconds;
                 const cat = category(t);
-                const canLog = t.source === "local" || (cat && cat !== "Proposed");
+                const canLog = cat && cat !== "Proposed";
                 const canPush = unpushed >= 36 && cat && cat !== "Proposed";
                 return (
                   <div
@@ -304,7 +304,7 @@ function Board() {
                               ev.preventDefault();
                               const m = Math.round(Number(minutes));
                               setLogging(null);
-                              if (m > 0) run(() => api.addTime(t.id, m, logDate, logTime), () => `Added ${m} min`);
+                              if (m > 0) run(() => api.addTime(t.id, m, logDate, logSlot), () => `Added ${m} min`);
                             }}
                           >
                             <input
@@ -317,12 +317,10 @@ function Board() {
                             />
                             min
                             <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} />
-                            <input
-                              type="time"
-                              value={logTime}
-                              title="Optional: leave empty to count it for the whole day"
-                              onChange={(e) => setLogTime(e.target.value)}
-                            />
+                            <select value={logSlot} onChange={(e) => setLogSlot(e.target.value as Slot)}>
+                              <option value="AM">AM</option>
+                              <option value="PM">PM</option>
+                            </select>
                             <button type="submit" className="icon" title="Add">
                               <Check size={14} />
                             </button>
@@ -334,7 +332,7 @@ function Board() {
                           <button
                             className="icon"
                             title="Log time manually without the timer"
-                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogTime(""), setLogging(t.id))}
+                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogSlot(new Date().getHours() < 13 ? "AM" : "PM"), setLogging(t.id))}
                           >
                             <Plus size={14} />
                             <Timer size={14} />

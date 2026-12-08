@@ -43,11 +43,19 @@ pub struct Recap {
 /// One tracked interval, clipped to the requested window (running entries end at `now`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DayEntry {
+    pub id: i64,
     pub task: Task,
     pub start: i64,
     pub end: i64,
-    /// Logged for the day without a precise time.
-    pub unscheduled: bool,
+}
+
+/// A task planned for a day and half-day ("AM" / "PM"), without any time attached.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanItem {
+    pub id: i64,
+    pub task: Task,
+    pub day: String,
+    pub slot: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -135,6 +143,12 @@ impl Db {
                  task_id INTEGER NOT NULL REFERENCES task(id),
                  started_at INTEGER NOT NULL,
                  ended_at INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS plan (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 task_id INTEGER NOT NULL REFERENCES task(id),
+                 day TEXT NOT NULL,
+                 slot TEXT NOT NULL CHECK (slot IN ('AM','PM'))
              );
              CREATE UNIQUE INDEX IF NOT EXISTS one_running_entry
                  ON time_entry ((ended_at IS NULL)) WHERE ended_at IS NULL;",
@@ -322,17 +336,76 @@ impl Db {
 
     pub fn day_entries(&self, from: i64, to: i64, now: i64) -> Result<Vec<DayEntry>> {
         let mut stmt = self.conn.prepare(
-            "SELECT task_id, MAX(started_at, ?1), MIN(COALESCE(ended_at, ?3), ?2), manual
+            "SELECT id, task_id, MAX(started_at, ?1), MIN(COALESCE(ended_at, ?3), ?2)
              FROM time_entry
              WHERE started_at < ?2 AND COALESCE(ended_at, ?3) > ?1
              ORDER BY started_at",
         )?;
-        let rows: Vec<(i64, i64, i64, bool)> = stmt
+        let rows: Vec<(i64, i64, i64, i64)> = stmt
             .query_map(params![from, to, now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
         rows.into_iter()
-            .map(|(id, start, end, unscheduled)| Ok(DayEntry { task: self.get_task(id)?, start, end, unscheduled }))
+            .map(|(id, task, start, end)| Ok(DayEntry { id, task: self.get_task(task)?, start, end }))
             .collect()
+    }
+
+    /// Edits a finished entry (duration and start); the running entry cannot be edited.
+    pub fn update_entry(&self, id: i64, seconds: i64, started_at: i64) -> Result<()> {
+        if seconds <= 0 {
+            return Err(Error::Invalid("Duration must be positive".into()));
+        }
+        let n = self.conn.execute(
+            "UPDATE time_entry SET started_at = ?2, ended_at = ?2 + ?3, manual = 1
+             WHERE id = ?1 AND ended_at IS NOT NULL",
+            params![id, started_at, seconds],
+        )?;
+        if n == 0 {
+            return Err(Error::Invalid("Entry not found or still running".into()));
+        }
+        Ok(())
+    }
+
+    pub fn delete_entry(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM time_entry WHERE id = ?1 AND ended_at IS NOT NULL", [id])?;
+        Ok(())
+    }
+
+    pub fn add_plan(&self, task_id: i64, day: &str, slot: &str) -> Result<()> {
+        self.get_task(task_id)?;
+        if slot != "AM" && slot != "PM" {
+            return Err(Error::Invalid("slot must be AM or PM".into()));
+        }
+        self.conn.execute(
+            "INSERT INTO plan (task_id, day, slot) VALUES (?1, ?2, ?3)",
+            params![task_id, day, slot],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_plans(&self, day: &str) -> Result<Vec<PlanItem>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, task_id, day, slot FROM plan WHERE day = ?1 ORDER BY id")?;
+        let rows: Vec<(i64, i64, String, String)> = stmt
+            .query_map([day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        rows.into_iter()
+            .map(|(id, t, day, slot)| Ok(PlanItem { id, task: self.get_task(t)?, day, slot }))
+            .collect()
+    }
+
+    pub fn move_plan(&self, id: i64, slot: &str) -> Result<()> {
+        if slot != "AM" && slot != "PM" {
+            return Err(Error::Invalid("slot must be AM or PM".into()));
+        }
+        self.conn.execute("UPDATE plan SET slot = ?2 WHERE id = ?1", params![id, slot])?;
+        Ok(())
+    }
+
+    pub fn delete_plan(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM plan WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn replace_states(&self, item_type: &str, states: &[StateDef]) -> Result<()> {
@@ -372,6 +445,22 @@ impl Db {
     }
 
     fn category(&self, task: &Task) -> Result<Option<String>> {
+        if task.source == "local" {
+            let name = task.state.as_deref().unwrap_or("To Do");
+            let known: Option<String> = self
+                .conn
+                .query_row("SELECT category FROM state_def WHERE name = ?1 LIMIT 1", [name], |r| r.get(0))
+                .optional()?;
+            return Ok(known.or_else(|| {
+                match name {
+                    "To Do" => Some("Proposed"),
+                    "Doing" => Some("InProgress"),
+                    "Done" => Some("Completed"),
+                    _ => None,
+                }
+                .map(String::from)
+            }));
+        }
         let (Some(t), Some(s)) = (&task.item_type, &task.state) else {
             return Ok(None);
         };
@@ -393,11 +482,8 @@ impl Db {
         Ok(self.category(task)?.as_deref() == Some("InProgress"))
     }
 
-    /// Manual time entry and push: any state except "new" (Proposed).
+    /// Manual time entry and push: any state except "new" (Proposed), local tasks included.
     pub fn can_log(&self, task: &Task) -> Result<bool> {
-        if task.source == "local" {
-            return Ok(true);
-        }
         Ok(matches!(self.category(task)?.as_deref(), Some(c) if c != "Proposed"))
     }
 
@@ -405,16 +491,15 @@ impl Db {
         Ok(task.source == "azure" && self.can_log(task)?)
     }
 
-    /// Records `seconds` as a finished entry starting at `started_at`. Without a precise time
-    /// (`unscheduled`), the entry only counts for the day and is not placed on the timeline.
-    pub fn add_manual_time(&self, task_id: i64, seconds: i64, started_at: i64, unscheduled: bool) -> Result<()> {
+    /// Records `seconds` as a finished entry starting at `started_at`.
+    pub fn add_manual_time(&self, task_id: i64, seconds: i64, started_at: i64) -> Result<()> {
         if seconds <= 0 {
             return Err(Error::Invalid("Duration must be positive".into()));
         }
         self.get_task(task_id)?;
         self.conn.execute(
-            "INSERT INTO time_entry (task_id, started_at, ended_at, manual) VALUES (?1, ?2, ?3, ?4)",
-            params![task_id, started_at, started_at + seconds, unscheduled],
+            "INSERT INTO time_entry (task_id, started_at, ended_at, manual) VALUES (?1, ?2, ?3, 1)",
+            params![task_id, started_at, started_at + seconds],
         )?;
         Ok(())
     }
@@ -537,13 +622,36 @@ mod tests {
         assert!(!db.can_push(&t(&db)).unwrap() && !db.can_start(&t(&db)).unwrap());
         db.set_state(id, "Doing").unwrap();
         assert!(db.can_push(&t(&db)).unwrap() && db.can_start(&t(&db)).unwrap());
-        db.add_manual_time(id, 1800, 10_000, true).unwrap();
+        db.add_manual_time(id, 1800, 10_000).unwrap();
         assert_eq!(t(&db).total_seconds, 1800);
         let l = db.create_local_task("L").unwrap();
         assert_eq!(l.state.as_deref(), Some("To Do"));
         db.set_state(l.id, "Done").unwrap();
         assert!(db.set_state(l.id, " ").is_err());
-        assert!(db.add_manual_time(id, 0, 10_000, true).is_err());
+        assert!(db.add_manual_time(id, 0, 10_000).is_err());
+        // Local tasks in the "new" column cannot get time; moving them on allows it.
+        let n = db.create_local_task("N").unwrap();
+        assert!(!db.can_log(&n).unwrap());
+        db.set_state(n.id, "Doing").unwrap();
+        assert!(db.can_log(&db.get_task(n.id).unwrap()).unwrap());
+    }
+
+    #[test]
+    fn plans_and_entry_edits() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db.create_local_task("x").unwrap().id;
+        db.add_plan(id, "2026-12-09", "AM").unwrap();
+        db.move_plan(db.list_plans("2026-12-09").unwrap()[0].id, "PM").unwrap();
+        assert_eq!(db.list_plans("2026-12-09").unwrap()[0].slot, "PM");
+        assert!(db.list_plans("2026-12-10").unwrap().is_empty());
+        db.delete_plan(db.list_plans("2026-12-09").unwrap()[0].id).unwrap();
+        assert!(db.list_plans("2026-12-09").unwrap().is_empty());
+        db.add_manual_time(id, 600, 1000).unwrap();
+        let e = db.day_entries(0, 5000, 2000).unwrap()[0].id;
+        db.update_entry(e, 1200, 2000).unwrap();
+        assert_eq!(db.get_task(id).unwrap().total_seconds, 1200);
+        db.delete_entry(e).unwrap();
+        assert_eq!(db.get_task(id).unwrap().total_seconds, 0);
     }
 
     #[test]

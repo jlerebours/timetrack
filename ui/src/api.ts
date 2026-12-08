@@ -28,8 +28,17 @@ export interface Recap {
   items: { task: Task; seconds: number }[];
   total_seconds: number;
 }
+export type Slot = "AM" | "PM";
+
+export interface PlanItem {
+  id: number;
+  task: Task;
+  day: string;
+  slot: Slot;
+}
+
 export interface DayEntry {
-  unscheduled: boolean;
+  id: number;
   task: Task;
   start: number;
   end: number;
@@ -85,17 +94,15 @@ export const api = {
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),
-  /** `date` is YYYY-MM-DD; `time` (HH:MM) is optional, without it the time only counts for the day. */
-  addTime: (id: number, minutes: number, date: string, time: string) => {
-    const [day] = dayRange(date);
-    let start: number | null = null;
-    if (time) {
-      const [y, mo, d] = date.split("-").map(Number);
-      const [h, mi] = time.split(":").map(Number);
-      start = new Date(y, mo - 1, d, h, mi).getTime() / 1000;
-    }
-    return invoke<void>("add_time", { id, minutes, day, start });
-  },
+  /** `date` is YYYY-MM-DD; the half-day only decides where the entry shows in the planning. */
+  addTime: (id: number, minutes: number, date: string, slot: Slot) =>
+    invoke<void>("add_time", { id, minutes, start: slotStart(date, slot) }),
+  updateEntry: (id: number, minutes: number, start: number) => invoke<void>("update_entry", { id, minutes, start }),
+  deleteEntry: (id: number) => invoke<void>("delete_entry", { id }),
+  addPlan: (id: number, day: string, slot: Slot) => invoke<void>("add_plan", { id, day, slot }),
+  listPlans: (day: string) => invoke<PlanItem[]>("list_plans", { day }),
+  movePlan: (id: number, slot: Slot) => invoke<void>("move_plan", { id, slot }),
+  deletePlan: (id: number) => invoke<void>("delete_plan", { id }),
   startTask: (id: number) => invoke<void>("start_task", { id }),
   stopTimer: () => invoke<void>("stop_timer"),
   current: () => invoke<Current | null>("current"),
@@ -128,4 +135,15 @@ export function todayStr(): string {
   const n = new Date();
   const pad = (v: number) => String(v).padStart(2, "0");
   return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
+}
+
+/** Half-day of a timestamp: before 13:00 local time is the morning. */
+export function slotOf(ts: number): Slot {
+  return new Date(ts * 1000).getHours() < 13 ? "AM" : "PM";
+}
+
+/** Nominal start of a half-day (09:00 or 14:00 local) for entries logged without a real time. */
+export function slotStart(date: string, slot: Slot): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d, slot === "AM" ? 9 : 14).getTime() / 1000;
 }
