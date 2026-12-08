@@ -61,6 +61,15 @@ export function Planning() {
   const [addTitle, setAddTitle] = useState("");
   const [adding, setAdding] = useState<Slot | "TODO" | null>(null);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    let live = true;
+    setNote("");
+    api.getNote(selected).then((n) => live && setNote(n)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [selected]);
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -195,22 +204,6 @@ export function Planning() {
       </div>
       <div className="day-detail">
         <h3>{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "full" })}</h3>
-        {grand > 0 && (
-          <div className="split">
-            <div className="split-bar">
-              {parts.map((p) => (
-                <span key={p.key} className={`seg ${p.key}`} style={{ flex: p.seconds }} title={p.label} />
-              ))}
-            </div>
-            <div className="split-legend">
-              {parts.map((p) => (
-                <span key={p.key}>
-                  <i className={`seg ${p.key}`} /> {p.label} {fmt(p.seconds)} ({Math.round((p.seconds / grand) * 100)}%)
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
         {err && <p className="msg">{err}</p>}
         <div className="meetings-head">
           <button className="icon" title="Refresh calendar" disabled={syncing} onClick={() => loadMeetings(true)}>
@@ -350,6 +343,32 @@ export function Planning() {
           })}
         </div>
         </section>
+        <section className="panel">
+          <h3>Notes / questions</h3>
+          <textarea
+            className="notes"
+            value={note}
+            placeholder="Notes, questions, things to remember for this day…"
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={() => api.setNote(selected, note).catch((e) => setErr(String(e)))}
+          />
+        </section>
+        {grand > 0 && (
+          <div className="split panel">
+            <div className="split-bar">
+              {parts.map((p) => (
+                <span key={p.key} className={`seg ${p.key}`} style={{ flex: p.seconds }} title={p.label} />
+              ))}
+            </div>
+            <div className="split-legend">
+              {parts.map((p) => (
+                <span key={p.key}>
+                  <i className={`seg ${p.key}`} /> {p.label} {fmt(p.seconds)} ({Math.round((p.seconds / grand) * 100)}%)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

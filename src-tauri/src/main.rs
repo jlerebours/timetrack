@@ -354,6 +354,16 @@ fn move_plan(state: State<AppState>, id: i64, slot: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn get_note(state: State<AppState>, day: String) -> CmdResult<String> {
+    state.db.lock().map_err(e)?.get_note(&day).map_err(e)
+}
+
+#[tauri::command]
+fn set_note(state: State<AppState>, day: String, body: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_note(&day, &body).map_err(e)
+}
+
+#[tauri::command]
 fn delete_plan(state: State<AppState>, id: i64) -> CmdResult<()> {
     state.db.lock().map_err(e)?.delete_plan(id).map_err(e)
 }
@@ -570,6 +580,8 @@ fn main() {
             delete_plan,
             sync_azure,
             board_states,
+            get_note,
+            set_note,
             move_task,
             toggle_window,
             add_time,

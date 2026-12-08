@@ -150,6 +150,10 @@ impl Db {
                  day TEXT NOT NULL,
                  slot TEXT NOT NULL CHECK (slot IN ('AM','PM'))
              );
+             CREATE TABLE IF NOT EXISTS note (
+                 day TEXT PRIMARY KEY,
+                 body TEXT NOT NULL
+             );
              CREATE UNIQUE INDEX IF NOT EXISTS one_running_entry
                  ON time_entry ((ended_at IS NULL)) WHERE ended_at IS NULL;",
         )?;
@@ -425,6 +429,26 @@ impl Db {
             return Err(Error::Invalid("slot must be AM or PM".into()));
         }
         self.conn.execute("UPDATE plan SET slot = ?2 WHERE id = ?1", params![id, slot])?;
+        Ok(())
+    }
+
+    pub fn get_note(&self, day: &str) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row("SELECT body FROM note WHERE day = ?1", [day], |r| r.get(0))
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn set_note(&self, day: &str, body: &str) -> Result<()> {
+        if body.trim().is_empty() {
+            self.conn.execute("DELETE FROM note WHERE day = ?1", [day])?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO note (day, body) VALUES (?1, ?2) ON CONFLICT(day) DO UPDATE SET body = excluded.body",
+                params![day, body],
+            )?;
+        }
         Ok(())
     }
 
