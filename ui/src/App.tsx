@@ -6,6 +6,7 @@ import {
   Check,
   ExternalLink,
   KanbanSquare,
+  ListTodo,
   Minus,
   PictureInPicture2,
   Play,
@@ -143,6 +144,8 @@ function Board() {
   const [busy, setBusy] = useState(false);
   const [logging, setLogging] = useState<number | null>(null);
   const [minutes, setMinutes] = useState("30");
+  const [planning, setPlanning] = useState<number | null>(null);
+  const [planDate, setPlanDate] = useState(todayStr());
   const [logDate, setLogDate] = useState(todayStr());
   const [logSlot, setLogSlot] = useState<Slot>(new Date().getHours() < 13 ? "AM" : "PM");
   const cur = useCurrent();
@@ -351,6 +354,32 @@ function Board() {
                           }
                         >
                           <Upload size={12} /> Push {unpushed >= 36 ? fmt(unpushed) : ""}
+                        </button>
+                      )}
+                      {planning === t.id ? (
+                        <form
+                          className="inline"
+                          onSubmit={(ev) => {
+                            ev.preventDefault();
+                            setPlanning(null);
+                            run(() => api.addPlan(t.id, planDate, "AM"), () => `Planned on ${planDate}`);
+                          }}
+                        >
+                          <input autoFocus type="date" value={planDate} onChange={(e) => setPlanDate(e.target.value)} />
+                          <button type="submit" className="icon" title="Add to the todo">
+                            <Check size={14} />
+                          </button>
+                          <button type="button" className="icon" title="Cancel" onClick={() => setPlanning(null)}>
+                            <X size={14} />
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          className="icon"
+                          title="Add to the planning todo"
+                          onClick={() => (setPlanDate(todayStr()), setPlanning(t.id))}
+                        >
+                          <ListTodo size={14} />
                         </button>
                       )}
                       {t.source === "local" && !running && (
