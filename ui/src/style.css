@@ -182,3 +182,9 @@ form.plan-add input[list] { flex: 1; width: auto; }
 .pick-row { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin: 2px 0; text-align: left; cursor: pointer; }
 .pick-row small { opacity: .6; font-size: 11px; }
 .pick-row.new { flex-direction: row; gap: 4px; align-items: center; }
+
+button.round { width: 26px; height: 26px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #2f6fb8; border: none; cursor: pointer; margin-left: auto; }
+button.round:hover { background: #3a82d6; }
+.slot.todo { margin-bottom: 12px; }
+.section-title { margin: 12px 0 0; }
+.slot h4 { justify-content: flex-start; }

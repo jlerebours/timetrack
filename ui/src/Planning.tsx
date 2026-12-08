@@ -58,7 +58,7 @@ export function Planning() {
   const [editMin, setEditMin] = useState("30");
   const [editSlot, setEditSlot] = useState<Slot>("AM");
   const [addTitle, setAddTitle] = useState("");
-  const [adding, setAdding] = useState<Slot | null>(null);
+  const [adding, setAdding] = useState<Slot | "TODO" | null>(null);
   const [err, setErr] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
@@ -112,29 +112,24 @@ export function Planning() {
     await reload();
   };
 
-  // Matches the title, id and parent chain (US, feature) so searching an US finds its tasks.
-  const suggestions = (text: string) => {
-    const needle = text.trim().toLowerCase();
-    if (!needle) return [];
-    return tasks
-      .filter((t) => `${taskLabel(t)} ${t.context ?? ""}`.toLowerCase().includes(needle))
-      .slice(0, 8);
-  };
+  const [picked, setPicked] = useState<Task | null>(null);
+  const [pickMin, setPickMin] = useState("30");
+  const closePicker = () => (setAdding(null), setPicked(null));
 
-  const planTask = (task: Task | null, slot: Slot) => {
-    const text = addTitle.trim();
-    setAdding(null);
-    setAddTitle("");
-    if (!task && !text) return;
+  const planTodo = (task: Task | null, title: string) => {
+    closePicker();
     act(async () => {
-      const t = task ?? (await api.addLocalTask(text));
-      await api.addPlan(t.id, selected, slot);
+      const t = task ?? (await api.addLocalTask(title));
+      await api.addPlan(t.id, selected, "AM");
     });
   };
 
-  const addPlanned = (ev: React.FormEvent, slot: Slot) => {
+  const logTime = (ev: React.FormEvent, slot: Slot) => {
     ev.preventDefault();
-    planTask(suggestions(addTitle)[0] ?? null, slot);
+    const m = Math.round(Number(pickMin));
+    const t = picked;
+    closePicker();
+    if (t && m > 0) act(() => api.addTime(t.id, m, selected, slot));
   };
 
   const saveEdit = (e: DayEntry) => {
@@ -227,52 +222,60 @@ export function Planning() {
             {syncError ? `error: ${syncError}` : syncedAt ? `synced ${syncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </div>
+        <div className="slot todo">
+          <h4>
+            Todo
+            <button className="round" title="Add a todo" onClick={() => (setAdding("TODO"), setPicked(null))}>
+              <Plus size={16} />
+            </button>
+          </h4>
+          {adding === "TODO" && (
+            <Picker tasks={tasks} allowNew onPick={planTodo} onCancel={closePicker} />
+          )}
+          {plans.map((p) => (
+            <div key={p.id} className={`slot-row planned ${p.task.source}`}>
+              <span className="grow">{taskLabel(p.task)}</span>
+              <StateBadge task={p.task} defs={defs} />
+              <button className="icon" title="Remove" onClick={() => act(() => api.deletePlan(p.id))}>
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+          {plans.length === 0 && adding !== "TODO" && <p className="muted">Nothing planned.</p>}
+        </div>
+        <h4 className="section-title">Time tracking</h4>
         <div className="slots">
           {SLOTS.map((sl) => {
             const ms = meetings.filter((m) => slotOf(m.start) === sl.id);
             const es = entries.filter((e) => slotOf(e.start) === sl.id);
-            const ps = plans.filter((p) => p.slot === sl.id);
             const total = es.reduce((n, e) => n + e.end - e.start, 0);
             return (
               <div key={sl.id} className="slot">
                 <h4>
                   {sl.label} <small>{total > 0 ? fmt(total) : ""}</small>
-                </h4>
-                {adding !== sl.id && (
                   <button
-                    className="slot-add"
-                    title={`Plan a task for ${sl.label.toLowerCase()}`}
-                    onClick={() => (setAddTitle(""), setAdding(sl.id))}
+                    className="round"
+                    title={`Log time for the ${sl.label.toLowerCase()}`}
+                    onClick={() => (setAdding(sl.id), setPicked(null), setPickMin("30"))}
                   >
-                    <Plus size={22} />
+                    <Plus size={16} />
                   </button>
+                </h4>
+                {adding === sl.id && !picked && (
+                  <Picker tasks={tasks} onPick={(t) => t && setPicked(t)} onCancel={closePicker} />
                 )}
-                {adding === sl.id && (
-                  <div className="plan-pick">
-                    <form className="inline plan-add" onSubmit={(ev) => addPlanned(ev, sl.id)}>
-                      <input
-                        autoFocus
-                        value={addTitle}
-                        placeholder="Search a ticket (title, #id, US…) or type a new task"
-                        onChange={(e) => setAddTitle(e.target.value)}
-                        onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
-                      />
-                      <button type="button" className="icon" title="Cancel" onClick={() => setAdding(null)}>
-                        <X size={14} />
-                      </button>
-                    </form>
-                    {suggestions(addTitle).map((t) => (
-                      <button key={t.id} className="pick-row" onClick={() => planTask(t, sl.id)}>
-                        <span>{taskLabel(t)}</span>
-                        {t.context && <small>{t.context}</small>}
-                      </button>
-                    ))}
-                    {addTitle.trim() && (
-                      <button className="pick-row new" onClick={() => planTask(null, sl.id)}>
-                        <Plus size={12} /> New local task “{addTitle.trim()}”
-                      </button>
-                    )}
-                  </div>
+                {adding === sl.id && picked && (
+                  <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
+                    <span className="grow">{taskLabel(picked)}</span>
+                    <input autoFocus type="number" min={1} value={pickMin} onChange={(e) => setPickMin(e.target.value)} />
+                    min
+                    <button type="submit" className="icon" title="Add">
+                      <Check size={14} />
+                    </button>
+                    <button type="button" className="icon" title="Cancel" onClick={closePicker}>
+                      <X size={14} />
+                    </button>
+                  </form>
                 )}
                 {ms.map((m, k) => (
                   <div key={`m${k}`} className="slot-row meeting">
@@ -336,31 +339,65 @@ export function Planning() {
                     )}
                   </div>
                 ))}
-                {ps.map((p) => (
-                  <div key={p.id} className="slot-row planned">
-                    <span className="badge type">planned</span>
-                    <span className="grow">{taskLabel(p.task)}</span>
-                    <button
-                      className="icon"
-                      title={`Move to ${sl.id === "AM" ? "PM" : "AM"}`}
-                      onClick={() => act(() => api.movePlan(p.id, sl.id === "AM" ? "PM" : "AM"))}
-                    >
-                      {sl.id === "AM" ? "→PM" : "→AM"}
-                    </button>
-                    <button className="icon" title="Remove" onClick={() => act(() => api.deletePlan(p.id))}>
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
-                {ms.length + es.length + ps.length === 0 && <p className="muted">Nothing.</p>}
+                {ms.length + es.length === 0 && <p className="muted">Nothing.</p>}
               </div>
             );
           })}
         </div>
-        <p>
-          <strong>Total: {fmt(recap?.total_seconds ?? 0)}</strong>
-        </p>
       </div>
     </section>
+  );
+}
+
+/** Search box over tasks (title, #id and parent chain such as the US); optionally creates a new local task. */
+function Picker({
+  tasks,
+  allowNew,
+  onPick,
+  onCancel,
+}: {
+  tasks: Task[];
+  allowNew?: boolean;
+  onPick: (task: Task | null, title: string) => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const needle = text.trim().toLowerCase();
+  const found = needle
+    ? tasks.filter((t) => `${taskLabel(t)} ${t.context ?? ""}`.toLowerCase().includes(needle)).slice(0, 8)
+    : [];
+  return (
+    <div className="plan-pick">
+      <form
+        className="inline plan-add"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          if (found[0]) onPick(found[0], text);
+          else if (allowNew && text.trim()) onPick(null, text.trim());
+        }}
+      >
+        <input
+          autoFocus
+          value={text}
+          placeholder="Search a ticket (title, #id, US…)"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && onCancel()}
+        />
+        <button type="button" className="icon" title="Cancel" onClick={onCancel}>
+          <X size={14} />
+        </button>
+      </form>
+      {found.map((t) => (
+        <button key={t.id} className="pick-row" onClick={() => onPick(t, text)}>
+          <span>{taskLabel(t)}</span>
+          {t.context && <small>{t.context}</small>}
+        </button>
+      ))}
+      {allowNew && text.trim() && (
+        <button className="pick-row new" onClick={() => onPick(null, text.trim())}>
+          <Plus size={12} /> New local task “{text.trim()}”
+        </button>
+      )}
+    </div>
   );
 }
