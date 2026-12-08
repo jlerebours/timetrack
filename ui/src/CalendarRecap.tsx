@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { api, dayRange, fmt, Meeting, Recap } from "./api";
 import { StateBadge, useStateDefs } from "./state";
 
@@ -44,10 +44,37 @@ export function CalendarRecap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month]);
 
+  const [syncing, setSyncing] = useState(false);
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const loadMeetings = (force: boolean) => {
+    const [from, to] = dayRange(selected);
+    setSyncing(true);
+    return api
+      .meetings(from, to, force)
+      .then((m) => {
+        setMeetings(m);
+        setSyncedAt(new Date());
+        setSyncError(null);
+      })
+      .catch((err) => {
+        setMeetings([]);
+        setSyncError(String(err));
+      })
+      .finally(() => setSyncing(false));
+  };
+
+  // Calendar: refetch on day change and every hour (backend caches for 1 hour; the button forces).
+  useEffect(() => {
+    loadMeetings(false);
+    const id = setInterval(() => loadMeetings(true), 3600_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   useEffect(() => {
     const [from, to] = dayRange(selected);
     const load = () => api.recap(from, to).then(setRecap).catch(() => {});
-    api.meetings(from, to).then(setMeetings).catch(() => setMeetings([]));
     load();
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
@@ -125,9 +152,17 @@ export function CalendarRecap() {
             </div>
           </div>
         )}
+        <h4 className="meetings-head">
+          Meetings
+          <button className="icon" title="Refresh calendar" disabled={syncing} onClick={() => loadMeetings(true)}>
+            <RefreshCw size={14} className={syncing ? "spin" : ""} />
+          </button>
+          <span className="muted">
+            {syncError ? `Error: ${syncError}` : syncedAt ? `synced ${syncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+          </span>
+        </h4>
         {meetings.length > 0 && (
           <>
-            <h4>Meetings</h4>
             <table>
               <tbody>
                 {meetings.map((m, k) => (
