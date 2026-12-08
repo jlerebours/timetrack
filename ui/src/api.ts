@@ -1,0 +1,63 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface Task {
+  id: number;
+  source: "azure" | "local";
+  azure_id: number | null;
+  title: string;
+  state: string | null;
+  url: string | null;
+  total_seconds: number;
+  pushed_seconds: number;
+}
+export interface Current {
+  task: Task;
+  started_at: number;
+  elapsed_seconds: number;
+}
+export interface Recap {
+  items: { task: Task; seconds: number }[];
+  total_seconds: number;
+}
+export interface Config {
+  org: string;
+  project: string;
+  has_pat: boolean;
+}
+
+export const api = {
+  getConfig: () => invoke<Config>("get_config"),
+  saveConfig: (org: string, project: string, pat: string | null) =>
+    invoke<void>("save_config", { org, project, pat }),
+  listTasks: () => invoke<Task[]>("list_tasks"),
+  addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
+  archiveTask: (id: number) => invoke<void>("archive_task", { id }),
+  startTask: (id: number) => invoke<void>("start_task", { id }),
+  stopTimer: () => invoke<void>("stop_timer"),
+  current: () => invoke<Current | null>("current"),
+  recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),
+  syncAzure: () => invoke<number>("sync_azure"),
+  pushTime: (id: number) => invoke<number>("push_time", { id }),
+};
+
+export function fmt(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s % 60)}`;
+}
+
+/** Local-day boundaries [from, to) as unix seconds for a YYYY-MM-DD string. */
+export function dayRange(date: string): [number, number] {
+  const [y, m, d] = date.split("-").map(Number);
+  const from = new Date(y, m - 1, d).getTime() / 1000;
+  const to = new Date(y, m - 1, d + 1).getTime() / 1000;
+  return [from, to];
+}
+
+export function todayStr(): string {
+  const n = new Date();
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
+}
