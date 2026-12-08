@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { api, dayRange, fmt, Recap } from "./api";
+import { api, dayRange, fmt, Meeting, Recap } from "./api";
 import { StateBadge, useStateDefs } from "./state";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -17,6 +17,7 @@ export function CalendarRecap() {
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [recap, setRecap] = useState<Recap | null>(null);
   const defs = useStateDefs();
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
 
   // Monday-first grid covering the whole month.
   const offset = (month.getDay() + 6) % 7;
@@ -46,10 +47,32 @@ export function CalendarRecap() {
   useEffect(() => {
     const [from, to] = dayRange(selected);
     const load = () => api.recap(from, to).then(setRecap).catch(() => {});
+    api.meetings(from, to).then(setMeetings).catch(() => setMeetings([]));
     load();
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [selected]);
+
+  // Union of meeting time (overlaps counted once), clipped to the selected day.
+  const [dayFrom, dayTo] = dayRange(selected);
+  let meetingSeconds = 0;
+  let edge = dayFrom;
+  for (const m of meetings) {
+    const a = Math.max(m.start, edge, dayFrom);
+    const b = Math.min(m.end, dayTo);
+    if (b > a) meetingSeconds += b - a;
+    edge = Math.max(edge, b);
+  }
+  const split = { azure: 0, local: 0 };
+  for (const i of recap?.items ?? []) split[i.task.source] += i.seconds;
+  const parts = [
+    { key: "meeting", label: "Meetings", seconds: meetingSeconds },
+    { key: "azure", label: "Tickets", seconds: split.azure },
+    { key: "local", label: "Local tasks", seconds: split.local },
+  ];
+  const grand = parts.reduce((n, p) => n + p.seconds, 0);
+  const clock = (ts: number) =>
+    new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
   const shift = (delta: number) =>
     setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
@@ -86,6 +109,41 @@ export function CalendarRecap() {
       </div>
       <div className="day-detail">
         <h3>{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "full" })}</h3>
+        {grand > 0 && (
+          <div className="split">
+            <div className="split-bar">
+              {parts.map((p) => (
+                <span key={p.key} className={`seg ${p.key}`} style={{ flex: p.seconds }} title={p.label} />
+              ))}
+            </div>
+            <div className="split-legend">
+              {parts.map((p) => (
+                <span key={p.key}>
+                  <i className={`seg ${p.key}`} /> {p.label} {fmt(p.seconds)} ({Math.round((p.seconds / grand) * 100)}%)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {meetings.length > 0 && (
+          <>
+            <h4>Meetings</h4>
+            <table>
+              <tbody>
+                {meetings.map((m, k) => (
+                  <tr key={k} className="meeting-row">
+                    <td className="num">
+                      {clock(m.start)}–{clock(m.end)}
+                    </td>
+                    <td>{m.title}</td>
+                    <td className="num">{fmt(m.end - m.start)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h4>Tickets &amp; tasks</h4>
+          </>
+        )}
         <table>
           <tbody>
             {recap?.items.map((i) => (

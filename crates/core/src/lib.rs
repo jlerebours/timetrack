@@ -1,5 +1,6 @@
 pub mod azure;
 pub mod db;
+pub mod ics;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

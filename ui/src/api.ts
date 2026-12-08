@@ -34,6 +34,12 @@ export interface Config {
   has_pat: boolean;
   closed_days: number;
   team_epic: string;
+  has_ics: boolean;
+}
+export interface Meeting {
+  title: string;
+  start: number;
+  end: number;
 }
 export interface TeamItem {
   id: number;
@@ -55,6 +61,8 @@ export const api = {
   setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
   teamItems: () => invoke<TeamItem[]>("team_items"),
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
+  saveIcs: (url: string) => invoke<void>("save_ics", { url }),
+  meetings: (from: number, to: number) => invoke<Meeting[]>("meetings", { from, to }),
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),

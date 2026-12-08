@@ -10,6 +10,7 @@ RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 ARGS=(
   --rm -i $([ -t 0 ] && echo -t || true) --network=host --security-opt label=disable
   -v "$PWD":/work
+  -v /etc/localtime:/etc/localtime:ro
   -v timetrack-target:/cache/target
   -v timetrack-node-modules:/work/node_modules
   -v timetrack-cargo:/usr/local/cargo/registry

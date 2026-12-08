@@ -4,8 +4,9 @@ import { api, Config } from "./api";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps" });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", has_ics: false });
   const [pat, setPat] = useState("");
+  const [ics, setIcs] = useState("");
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState("");
   useEffect(() => {
@@ -98,6 +99,30 @@ export function Settings() {
         onChange={(e) => setCfg({ ...cfg, team_epic: e.target.value })}
       />
 
+      <h3>6. Outlook calendar (meetings)</h3>
+      <p className="hint">
+        Outlook on the web → Settings → Calendar → Shared calendars → <em>Publish a calendar</em> → permission
+        “Can view all details” → copy the <strong>ICS</strong> link. It is a secret link, stored in the OS keyring.
+        Leave empty to keep the current one.
+      </p>
+      <input
+        className="wide"
+        type="password"
+        value={ics}
+        placeholder={cfg.has_ics ? "stored in OS keyring" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
+        onChange={(e) => setIcs(e.target.value)}
+      />
+      {cfg.has_ics && (
+        <button
+          onClick={async () => {
+            await api.saveIcs("");
+            setCfg(await api.getConfig());
+          }}
+        >
+          Remove
+        </button>
+      )}
+
       <p>
         <button
           onClick={async () => {
@@ -105,6 +130,8 @@ export function Settings() {
               await api.saveConfig(cfg.org, cfg.project, pat || null);
               await api.setClosedDays(cfg.closed_days);
               await api.setTeamEpic(cfg.team_epic);
+              if (ics.trim()) await api.saveIcs(ics);
+              setIcs("");
               setPat("");
               setCfg(await api.getConfig());
               setMsg("Saved. Now use “Sync Azure” in the Board tab.");
