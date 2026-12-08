@@ -332,40 +332,16 @@ function Board() {
                           </button>
                         )
                       )}
-                      {canLog &&
-                        (logging === t.id ? (
-                          <form
-                            className="inline"
-                            onSubmit={(ev) => {
-                              ev.preventDefault();
-                              const m = parseDuration(minutes);
-                              setLogging(null);
-                              if (m > 0) run(() => api.addTime(t.id, m, logDate, logSlot), () => `Added ${m} min`);
-                            }}
-                          >
-                            <DurationInput value={minutes} onChange={setMinutes} />
-                            <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} />
-                            <select value={logSlot} onChange={(e) => setLogSlot(e.target.value as Slot)}>
-                              <option value="AM">AM</option>
-                              <option value="PM">PM</option>
-                            </select>
-                            <button type="submit" className="icon" title="Add">
-                              <Check size={14} />
-                            </button>
-                            <button type="button" className="icon" title="Cancel" onClick={() => setLogging(null)}>
-                              <X size={14} />
-                            </button>
-                          </form>
-                        ) : (
-                          <button
-                            className="icon"
-                            title="Log time manually without the timer"
-                            onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogSlot(currentSlot()), setLogging(t.id))}
-                          >
-                            <Plus size={14} />
-                            <Timer size={14} />
-                          </button>
-                        ))}
+                      {canLog && (
+                        <button
+                          className="icon"
+                          title="Log time manually without the timer"
+                          onClick={() => (setMinutes("30"), setLogDate(todayStr()), setLogSlot(currentSlot()), setLogging(t.id))}
+                        >
+                          <Plus size={14} />
+                          <Timer size={14} />
+                        </button>
+                      )}
                       {t.source === "azure" && (
                         <button
                           disabled={!canPush}
@@ -420,6 +396,42 @@ function Board() {
           </div>
         ))}
       </div>
+      {logging !== null && (
+        <div className="overlay" onMouseDown={() => setLogging(null)}>
+          <form
+            className="dialog"
+            onMouseDown={(ev) => ev.stopPropagation()}
+            onKeyDown={(ev) => ev.key === "Escape" && setLogging(null)}
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              const m = parseDuration(minutes);
+              const id = logging;
+              setLogging(null);
+              if (m > 0) run(() => api.addTime(id, m, logDate, logSlot), () => `Added ${m} min`);
+            }}
+          >
+            <h4>Log time</h4>
+            <small className="muted">{tasks.find((x) => x.id === logging)?.title}</small>
+            <DurationInput value={minutes} onChange={setMinutes} />
+            <div className="row">
+              <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} />
+              <button type="button" className={"chip" + (logSlot === "AM" ? " on" : "")} onClick={() => setLogSlot("AM")}>
+                AM
+              </button>
+              <button type="button" className={"chip" + (logSlot === "PM" ? " on" : "")} onClick={() => setLogSlot("PM")}>
+                PM
+              </button>
+              <span className="grow" />
+              <button type="button" onClick={() => setLogging(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary">
+                Add
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </section>
   );
 }
