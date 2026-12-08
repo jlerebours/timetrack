@@ -177,3 +177,8 @@ form.plan-add input[list] { flex: 1; width: auto; }
 .slot-add { width: 100%; margin-top: 8px; padding: 10px; font-size: 22px; line-height: 1; border: 2px dashed #ffffff44; background: transparent; cursor: pointer; }
 .slot-add:hover { background: #2f6fb833; border-color: #2f6fb8; }
 .slot h4 { font-size: 15px; display: flex; align-items: baseline; gap: 8px; }
+
+.plan-pick { margin-bottom: 8px; }
+.pick-row { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin: 2px 0; text-align: left; cursor: pointer; }
+.pick-row small { opacity: .6; font-size: 11px; }
+.pick-row.new { flex-direction: row; gap: 4px; align-items: center; }

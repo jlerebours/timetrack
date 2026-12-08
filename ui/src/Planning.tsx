@@ -112,17 +112,29 @@ export function Planning() {
     await reload();
   };
 
-  const addPlanned = (ev: React.FormEvent, slot: Slot) => {
-    ev.preventDefault();
+  // Matches the title, id and parent chain (US, feature) so searching an US finds its tasks.
+  const suggestions = (text: string) => {
+    const needle = text.trim().toLowerCase();
+    if (!needle) return [];
+    return tasks
+      .filter((t) => `${taskLabel(t)} ${t.context ?? ""}`.toLowerCase().includes(needle))
+      .slice(0, 8);
+  };
+
+  const planTask = (task: Task | null, slot: Slot) => {
     const text = addTitle.trim();
     setAdding(null);
     setAddTitle("");
-    if (!text) return;
+    if (!task && !text) return;
     act(async () => {
-      const known = tasks.find((t) => taskLabel(t) === text || t.title === text);
-      const task = known ?? (await api.addLocalTask(text));
-      await api.addPlan(task.id, selected, slot);
+      const t = task ?? (await api.addLocalTask(text));
+      await api.addPlan(t.id, selected, slot);
     });
+  };
+
+  const addPlanned = (ev: React.FormEvent, slot: Slot) => {
+    ev.preventDefault();
+    planTask(suggestions(addTitle)[0] ?? null, slot);
   };
 
   const saveEdit = (e: DayEntry) => {
@@ -215,11 +227,6 @@ export function Planning() {
             {syncError ? `error: ${syncError}` : syncedAt ? `synced ${syncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </div>
-        <datalist id="plan-tasks">
-          {tasks.map((t) => (
-            <option key={t.id} value={taskLabel(t)} />
-          ))}
-        </datalist>
         <div className="slots">
           {SLOTS.map((sl) => {
             const ms = meetings.filter((m) => slotOf(m.start) === sl.id);
@@ -241,22 +248,31 @@ export function Planning() {
                   </button>
                 )}
                 {adding === sl.id && (
-                  <form className="inline plan-add" onSubmit={(ev) => addPlanned(ev, sl.id)}>
-                    <input
-                      autoFocus
-                      list="plan-tasks"
-                      value={addTitle}
-                      placeholder="Pick a ticket or type a new local task…"
-                      onChange={(e) => setAddTitle(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
-                    />
-                    <button type="submit" className="icon" title="Add">
-                      <Check size={14} />
-                    </button>
-                    <button type="button" className="icon" title="Cancel" onClick={() => setAdding(null)}>
-                      <X size={14} />
-                    </button>
-                  </form>
+                  <div className="plan-pick">
+                    <form className="inline plan-add" onSubmit={(ev) => addPlanned(ev, sl.id)}>
+                      <input
+                        autoFocus
+                        value={addTitle}
+                        placeholder="Search a ticket (title, #id, US…) or type a new task"
+                        onChange={(e) => setAddTitle(e.target.value)}
+                        onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
+                      />
+                      <button type="button" className="icon" title="Cancel" onClick={() => setAdding(null)}>
+                        <X size={14} />
+                      </button>
+                    </form>
+                    {suggestions(addTitle).map((t) => (
+                      <button key={t.id} className="pick-row" onClick={() => planTask(t, sl.id)}>
+                        <span>{taskLabel(t)}</span>
+                        {t.context && <small>{t.context}</small>}
+                      </button>
+                    ))}
+                    {addTitle.trim() && (
+                      <button className="pick-row new" onClick={() => planTask(null, sl.id)}>
+                        <Plus size={12} /> New local task “{addTitle.trim()}”
+                      </button>
+                    )}
+                  </div>
                 )}
                 {ms.map((m, k) => (
                   <div key={`m${k}`} className="slot-row meeting">
