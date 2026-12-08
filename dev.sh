@@ -17,6 +17,22 @@ ARGS=(
   -v timetrack-data:/root/.local/share/dev.timetrack.app
 )
 
+# Host-side opener: the container's xdg-open shim writes URLs to a FIFO; open http(s) ones here.
+OPEN_DIR="$RUNTIME_DIR/timetrack-open"
+start_opener() {
+  mkdir -p "$OPEN_DIR"
+  rm -f "$OPEN_DIR/fifo"
+  mkfifo "$OPEN_DIR/fifo"
+  (
+    while read -r url; do
+      case "$url" in http://*|https://*) xdg-open "$url" >/dev/null 2>&1 || true ;; esac
+    done <> "$OPEN_DIR/fifo"
+  ) &
+  OPENER_PID=$!
+  trap 'kill $OPENER_PID 2>/dev/null || true' EXIT
+  GUI+=(-v "$OPEN_DIR":/tmp/open -v "$PWD/container/xdg-open":/usr/local/bin/xdg-open:ro)
+}
+
 gui_args() {
   GUI=(--device /dev/dri -e GDK_BACKEND=wayland,x11 -e XDG_RUNTIME_DIR=/tmp/xdg)
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
@@ -26,6 +42,7 @@ gui_args() {
     GUI+=(-v /tmp/.X11-unix:/tmp/.X11-unix -e DISPLAY="$DISPLAY")
     [ -n "${XAUTHORITY:-}" ] && GUI+=(-v "$XAUTHORITY":/tmp/.Xauthority:ro -e XAUTHORITY=/tmp/.Xauthority)
   fi
+  start_opener
 }
 
 case "${1:-dev}" in
