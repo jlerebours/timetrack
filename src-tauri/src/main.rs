@@ -272,6 +272,11 @@ fn current(state: State<AppState>) -> CmdResult<Option<Current>> {
 }
 
 #[tauri::command]
+fn day_entries(state: State<AppState>, from: i64, to: i64) -> CmdResult<Vec<timetrack_core::db::DayEntry>> {
+    state.db.lock().map_err(e)?.day_entries(from, to, now()).map_err(e)
+}
+
+#[tauri::command]
 fn recap(state: State<AppState>, from: i64, to: i64) -> CmdResult<Recap> {
     state.db.lock().map_err(e)?.recap(from, to, now()).map_err(e)
 }
@@ -472,6 +477,7 @@ fn main() {
             stop_timer,
             current,
             recap,
+            day_entries,
             sync_azure,
             board_states,
             move_task,

@@ -28,6 +28,11 @@ export interface Recap {
   items: { task: Task; seconds: number }[];
   total_seconds: number;
 }
+export interface DayEntry {
+  task: Task;
+  start: number;
+  end: number;
+}
 export interface Config {
   org: string;
   project: string;
@@ -79,6 +84,7 @@ export const api = {
   startTask: (id: number) => invoke<void>("start_task", { id }),
   stopTimer: () => invoke<void>("stop_timer"),
   current: () => invoke<Current | null>("current"),
+  dayEntries: (from: number, to: number) => invoke<DayEntry[]>("day_entries", { from, to }),
   recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),
   syncAzure: () => invoke<number>("sync_azure"),
   boardStates: () => invoke<StateDef[]>("board_states"),

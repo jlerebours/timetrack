@@ -154,3 +154,16 @@ textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
 .picker-list li { padding: 5px 10px; cursor: pointer; white-space: nowrap; font-size: 13px; }
 .picker-list li:hover { background: #2f4a73; }
 .picker-list .muted { opacity: .55; font-size: 11px; }
+.timeline { display: flex; margin: 12px 0; }
+.tl-axis { width: 48px; flex: none; }
+.tl-hour { font-size: 11px; opacity: .55; box-sizing: border-box; }
+.tl-grid { position: relative; flex: 1; display: flex; gap: 8px; }
+.tl-line { position: absolute; left: 0; right: 0; border-top: 1px solid #ffffff14; pointer-events: none; }
+.tl-col { flex: 1; min-width: 0; }
+.tl-col-head { height: 22px; font-size: 12px; opacity: .7; }
+.tl-col-body { position: relative; }
+.tl-block { position: absolute; box-sizing: border-box; padding: 2px 6px; border-radius: 6px; font-size: 12px; overflow: hidden; border: 1px solid #0006; }
+.tl-block span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-block.meeting { background: #a77614; }
+.tl-block.azure { background: #2f6fb8; }
+.tl-block.local { background: #5f449e; border-style: dashed; }
