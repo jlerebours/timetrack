@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, Current, fmt } from "./api";
-import { Square, X } from "lucide-react";
+import { api, Current, Task, fmt } from "./api";
+import { categoryOf, useStateDefs } from "./state";
+import { Play, Square, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export function useCurrent(): Current | null {
@@ -16,14 +17,45 @@ export function useCurrent(): Current | null {
 
 export function Compact() {
   const cur = useCurrent();
+  const defs = useStateDefs();
+  const [tasks, setTasks] = useState<Task[]>([]);
+  useEffect(() => {
+    const load = () => api.listTasks().then(setTasks).catch(() => {});
+    load();
+    const id = setInterval(load, 15000);
+    return () => clearInterval(id);
+  }, []);
+  const startable = tasks.filter(
+    (t) => t.source === "local" || categoryOf(t, defs) === "InProgress",
+  );
+  const pick = async (v: string) => {
+    if (!v) return;
+    await api.startTask(Number(v));
+  };
+  const win = getCurrentWindow();
   return (
     <div className="compact" data-tauri-drag-region>
       <div className="compact-info" data-tauri-drag-region>
-        <div className="compact-title" data-tauri-drag-region>
-          {cur ? cur.task.title : "No task running"}
-        </div>
-        <div className="compact-time" data-tauri-drag-region>
-          {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
+        <div className="compact-row" data-tauri-drag-region>
+          <span className="compact-time" data-tauri-drag-region>
+            {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
+          </span>
+          <select
+            className="compact-select"
+            value={cur ? String(cur.task.id) : ""}
+            title={cur ? cur.task.title : "Pick a task to start"}
+            onChange={(e) => pick(e.target.value)}
+          >
+            <option value="">{cur ? cur.task.title : "Pick a task…"}</option>
+            {startable
+              .filter((t) => !cur || t.id !== cur.task.id)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.azure_id ? `#${t.azure_id} ` : ""}
+                  {t.title}
+                </option>
+              ))}
+          </select>
         </div>
       </div>
       {cur && (
@@ -31,9 +63,11 @@ export function Compact() {
           <Square size={14} />
         </button>
       )}
-      <button className="icon" title="Hide" onClick={() => getCurrentWindow().hide()}>
+      {!cur && <Play size={14} className="compact-idle" />}
+      <button className="icon" title="Hide" onClick={() => win.hide()}>
         <X size={14} />
       </button>
+      <div className="compact-grip" onMouseDown={() => win.startResizeDragging("SouthEast")} />
     </div>
   );
 }

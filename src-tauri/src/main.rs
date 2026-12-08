@@ -405,6 +405,12 @@ fn main() {
             let db = Db::open(&dir.join("timetrack.db"))?;
             app.manage(AppState { db: Mutex::new(db), ics_cache: Mutex::new(None) });
 
+            if let Some(icon) = app.default_window_icon() {
+                for (_, w) in app.webview_windows() {
+                    let _ = w.set_icon(icon.clone());
+                }
+            }
+
             let main_item = MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?;
             let compact_item = MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
