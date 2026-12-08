@@ -21,19 +21,39 @@ pub struct Ancestor {
     pub parent: Option<i64>,
 }
 
-/// Open items plus items closed within `closed_days` (0 = every closed item). Removed items are never listed.
-pub fn wiql_query(project: &str, closed_days: u32) -> String {
-    let closed = if closed_days == 0 {
-        String::new()
-    } else {
-        format!(
-            " OR ([System.State] IN ('Closed','Done') AND [System.ChangedDate] >= @Today - {closed_days})"
-        )
-    };
+fn wiql_list(names: &[String]) -> String {
+    names
+        .iter()
+        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Open items plus items in a `closed` state (category Completed) finished within `closed_days`
+/// (0 = every closed item). `removed` states are never listed.
+pub fn wiql_query(project: &str, closed_days: u32, closed: &[String], removed: &[String]) -> String {
+    let mut closed: Vec<String> = closed.to_vec();
+    for d in ["Closed", "Done"] {
+        if !closed.iter().any(|c| c == d) {
+            closed.push(d.to_string());
+        }
+    }
+    let mut removed: Vec<String> = removed.to_vec();
+    if !removed.iter().any(|c| c == "Removed") {
+        removed.push("Removed".to_string());
+    }
     let scope = if closed_days == 0 {
-        "[System.State] <> 'Removed'".to_string()
+        format!("[System.State] NOT IN ({})", wiql_list(&removed))
     } else {
-        format!("([System.State] NOT IN ('Closed','Done','Removed'){closed})")
+        let mut hidden = closed.clone();
+        hidden.extend(removed);
+        format!(
+            "([System.State] NOT IN ({}) OR ([System.State] IN ({}) AND \
+             ([Microsoft.VSTS.Common.ClosedDate] >= @Today - {closed_days} OR \
+             ([Microsoft.VSTS.Common.ClosedDate] = '' AND [System.ChangedDate] >= @Today - {closed_days}))))",
+            wiql_list(&hidden),
+            wiql_list(&closed),
+        )
     };
     format!(
         "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{}' \
@@ -166,7 +186,7 @@ impl Client {
     }
 
     /// Work items assigned to me that are terminal nodes of the hierarchy, with their ancestor titles.
-    pub fn fetch_assigned(&self, closed_days: u32) -> Result<Vec<AzureItem>> {
+    pub fn fetch_assigned(&self, closed_days: u32, closed: &[String], removed: &[String]) -> Result<Vec<AzureItem>> {
         let wiql = json_body(
             ureq::post(&format!(
                 "{}/{}/_apis/wit/wiql?{API}",
@@ -174,7 +194,7 @@ impl Client {
                 self.project
             ))
             .set("Authorization", &self.auth)
-            .send_json(json!({"query": wiql_query(&self.project, closed_days)}))
+            .send_json(json!({"query": wiql_query(&self.project, closed_days, closed, removed)}))
             .map_err(map_err)?,
         )?;
         let ids: Vec<i64> = wiql["workItems"]
@@ -279,13 +299,14 @@ mod tests {
 
     #[test]
     fn wiql_closed_window() {
-        assert!(wiql_query("P", 7).contains("@Today - 7"));
-        assert!(!wiql_query("P", 0).contains("@Today"));
+        let q = wiql_query("P", 7, &["Terminé".to_string()], &[]);
+        assert!(q.contains("@Today - 7") && q.contains("'Terminé'") && q.contains("'Done'"));
+        assert!(!wiql_query("P", 0, &[], &[]).contains("@Today"));
     }
 
     #[test]
     fn wiql_escapes_quotes() {
-        assert!(wiql_query("O'Brien", 7).contains("'O''Brien'"));
+        assert!(wiql_query("O'Brien", 7, &[], &[]).contains("'O''Brien'"));
     }
 
     #[test]
