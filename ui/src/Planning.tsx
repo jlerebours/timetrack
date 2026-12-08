@@ -234,8 +234,8 @@ export function Planning() {
           {plans.map((p) => (
             <div key={p.id} className={`slot-row planned ${p.task.source}`}>
               <span className="grow">
-                      {taskLabel(p.task)}
                       {p.task.context && <div className="ctx">{p.task.context}</div>}
+                      {taskLabel(p.task)}
                     </span>
               <StateBadge task={p.task} defs={defs} />
               <button className="icon" title="Remove" onClick={() => act(() => api.deletePlan(p.id))}>
@@ -269,8 +269,8 @@ export function Planning() {
                 {adding === sl.id && picked && (
                   <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
                     <span className="grow">
-                      {taskLabel(picked)}
                       {picked.context && <div className="ctx">{picked.context}</div>}
+                      {taskLabel(picked)}
                     </span>
                     <DurationInput value={pickMin} onChange={setPickMin} />
                     <button type="submit" className="icon" title="Add">
@@ -298,8 +298,8 @@ export function Planning() {
                         onSubmit={(ev) => (ev.preventDefault(), saveEdit(e))}
                       >
                         <span className="grow">
-                      {taskLabel(e.task)}
                       {e.task.context && <div className="ctx">{e.task.context}</div>}
+                      {taskLabel(e.task)}
                     </span>
                         <DurationInput value={editMin} onChange={setEditMin} />
                         <select value={editSlot} onChange={(ev) => setEditSlot(ev.target.value as Slot)}>
@@ -316,8 +316,8 @@ export function Planning() {
                     ) : (
                       <>
                         <span className="grow">
-                      {taskLabel(e.task)}
                       {e.task.context && <div className="ctx">{e.task.context}</div>}
+                      {taskLabel(e.task)}
                     </span>
                         <StateBadge task={e.task} defs={defs} />
                         <span className="num">{fmt(e.end - e.start)}</span>
