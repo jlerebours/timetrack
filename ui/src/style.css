@@ -1,0 +1,22 @@
+body { margin: 0; font: 14px system-ui, sans-serif; background: #1e1f22; color: #e6e6e6; }
+a { color: #6cb0ff; }
+button, input { font: inherit; padding: 4px 8px; margin: 2px; background: #2d2f33; color: inherit; border: 1px solid #444; border-radius: 4px; }
+button { cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+.main { padding: 12px; }
+nav button.active { background: #3b6fb6; }
+form input { min-width: 260px; }
+label { display: block; margin: 8px 0; }
+label input { display: block; width: 360px; }
+table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+td { padding: 4px 6px; border-bottom: 1px solid #333; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; }
+tr.running { background: #25382a; }
+.badge { padding: 1px 6px; border-radius: 8px; font-size: 12px; background: #444; }
+.badge.azure { background: #1f4f8f; }
+.msg { color: #f0c36d; }
+.compact-body { overflow: hidden; background: #111; }
+.compact { display: flex; align-items: center; height: 64px; padding: 0 8px; box-sizing: border-box; user-select: none; }
+.compact-info { flex: 1; min-width: 0; }
+.compact-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.compact-time { font-size: 20px; font-variant-numeric: tabular-nums; }

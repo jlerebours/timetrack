@@ -1,0 +1,216 @@
+use serde::Serialize;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, State, WindowEvent};
+use timetrack_core::azure::Client;
+use timetrack_core::db::{Current, Db, Recap, Task};
+
+struct AppState {
+    db: Mutex<Db>,
+}
+
+type CmdResult<T> = Result<T, String>;
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn e<E: std::fmt::Display>(err: E) -> String {
+    err.to_string()
+}
+
+const KEYRING_SERVICE: &str = "timetrack";
+const KEYRING_USER: &str = "azure-devops-pat";
+
+fn pat_entry() -> CmdResult<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(e)
+}
+
+fn get_pat() -> Option<String> {
+    pat_entry().ok()?.get_password().ok()
+}
+
+#[derive(Serialize)]
+struct Config {
+    org: String,
+    project: String,
+    has_pat: bool,
+}
+
+fn client(db: &Db) -> CmdResult<Client> {
+    let org = db.get_setting("org").map_err(e)?.unwrap_or_default();
+    let project = db.get_setting("project").map_err(e)?.unwrap_or_default();
+    let pat = get_pat().ok_or("No PAT configured")?;
+    if org.is_empty() || project.is_empty() {
+        return Err("Azure DevOps organization/project not configured".into());
+    }
+    Ok(Client::new(&org, &project, &pat))
+}
+
+#[tauri::command]
+fn get_config(state: State<AppState>) -> CmdResult<Config> {
+    let db = state.db.lock().map_err(e)?;
+    Ok(Config {
+        org: db.get_setting("org").map_err(e)?.unwrap_or_default(),
+        project: db.get_setting("project").map_err(e)?.unwrap_or_default(),
+        has_pat: get_pat().is_some(),
+    })
+}
+
+#[tauri::command]
+fn save_config(state: State<AppState>, org: String, project: String, pat: Option<String>) -> CmdResult<()> {
+    let db = state.db.lock().map_err(e)?;
+    db.set_setting("org", org.trim()).map_err(e)?;
+    db.set_setting("project", project.trim()).map_err(e)?;
+    if let Some(pat) = pat.filter(|p| !p.trim().is_empty()) {
+        pat_entry()?.set_password(pat.trim()).map_err(e)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn list_tasks(state: State<AppState>) -> CmdResult<Vec<Task>> {
+    state.db.lock().map_err(e)?.list_tasks().map_err(e)
+}
+
+#[tauri::command]
+fn add_local_task(state: State<AppState>, title: String) -> CmdResult<Task> {
+    state.db.lock().map_err(e)?.create_local_task(&title).map_err(e)
+}
+
+#[tauri::command]
+fn archive_task(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.archive_task(id).map_err(e)
+}
+
+#[tauri::command]
+fn start_task(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.start_timer(id, now()).map_err(e)
+}
+
+#[tauri::command]
+fn stop_timer(state: State<AppState>) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.stop_timer(now()).map_err(e)
+}
+
+#[tauri::command]
+fn current(state: State<AppState>) -> CmdResult<Option<Current>> {
+    state.db.lock().map_err(e)?.current(now()).map_err(e)
+}
+
+#[tauri::command]
+fn recap(state: State<AppState>, from: i64, to: i64) -> CmdResult<Recap> {
+    state.db.lock().map_err(e)?.recap(from, to, now()).map_err(e)
+}
+
+// Network commands are async so they never block the UI thread; the DB lock is not held during requests.
+#[tauri::command]
+async fn sync_azure(app: AppHandle) -> CmdResult<usize> {
+    let client = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        client(&db)?
+    };
+    let items = tauri::async_runtime::spawn_blocking(move || client.fetch_assigned())
+        .await
+        .map_err(e)?
+        .map_err(e)?;
+    let state = app.state::<AppState>();
+    let db = state.db.lock().map_err(e)?;
+    db.upsert_azure_tasks(&items).map_err(e)?;
+    Ok(items.len())
+}
+
+/// Pushes finished-but-unpushed time of an Azure task to CompletedWork (hours, 2 decimals).
+#[tauri::command]
+async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
+    let (client, task) = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        (client(&db)?, db.get_task(id).map_err(e)?)
+    };
+    let azure_id = task.azure_id.ok_or("Local tasks cannot be pushed")?;
+    let delta = task.total_seconds - task.pushed_seconds;
+    if delta <= 0 {
+        return Err("Nothing to push".into());
+    }
+    let hours = (delta as f64 / 3600.0 * 100.0).round() / 100.0;
+    if hours <= 0.0 {
+        return Err("Less than 36 seconds to push".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || client.push_completed_work(azure_id, hours))
+        .await
+        .map_err(e)?
+        .map_err(e)?;
+    let state = app.state::<AppState>();
+    let db = state.db.lock().map_err(e)?;
+    // Only the pushed (rounded) amount is marked, so rounding remainders carry over.
+    db.mark_pushed(id, task.pushed_seconds + (hours * 3600.0).round() as i64)
+        .map_err(e)?;
+    Ok(hours)
+}
+
+fn toggle(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        if w.is_visible().unwrap_or(false) && label == "compact" {
+            let _ = w.hide();
+        } else {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let db = Db::open(&dir.join("timetrack.db"))?;
+            app.manage(AppState { db: Mutex::new(db) });
+
+            let main_item = MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?;
+            let compact_item = MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&main_item, &compact_item, &quit_item])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "quit" => app.exit(0),
+                    id => toggle(app, id),
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window keeps the app (and the timer) alive in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_config,
+            save_config,
+            list_tasks,
+            add_local_task,
+            archive_task,
+            start_task,
+            stop_timer,
+            current,
+            recap,
+            sync_azure,
+            push_time
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Timetrack");
+}
