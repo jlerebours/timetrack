@@ -149,7 +149,27 @@ function Board() {
   const [planDate, setPlanDate] = useState(todayStr());
   const [logDate, setLogDate] = useState(todayStr());
   const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
+  const [hits, setHits] = useState<Task[]>([]);
   const cur = useCurrent();
+
+  // Azure tickets matching the quick-add text, so they can be assigned to me.
+  useEffect(() => {
+    setHits([]);
+    const q = title.trim();
+    if (q.length < 2) return;
+    const id = setTimeout(() => {
+      api.searchAzure(q).then(setHits).catch(() => {});
+    }, 400);
+    return () => clearTimeout(id);
+  }, [title]);
+
+  const assignToMe = (t: Task) => {
+    setTitle("");
+    run(async () => {
+      await api.assignItem(t.azure_id!, null);
+      return api.syncAzure();
+    }, () => `Assigned #${t.azure_id} to me`);
+  };
 
   const refresh = useCallback(() => {
     api.boardStates().then(setDefs);
@@ -204,11 +224,23 @@ function Board() {
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Quick add a local task…"
+            placeholder="Add a local task, or search Azure to assign…"
           />
           <button type="submit" className="primary" title="Add local task">
             <Plus size={15} /> Add
           </button>
+          {hits.length > 0 && (
+            <div className="hits">
+              {hits.slice(0, 8).map((t) => (
+                <button key={t.id} type="button" className="pick-row" onClick={() => assignToMe(t)}>
+                  <span>
+                    #{t.azure_id} {t.title} {t.state && <small className="muted">[{t.state}]</small>}
+                  </span>
+                  <small>{t.context ? `${t.context} · ` : ""}Assign to me</small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <span className="grow" />
         <select
