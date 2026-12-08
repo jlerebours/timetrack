@@ -134,10 +134,15 @@ async fn sync_azure(app: AppHandle) -> CmdResult<usize> {
     let closed_days = {
         let state = app.state::<AppState>();
         let db = state.db.lock().map_err(e)?;
-        closed_days_of(&db)
+        (
+            closed_days_of(&db),
+            db.states_in_category("Completed").map_err(e)?,
+            db.states_in_category("Removed").map_err(e)?,
+        )
     };
+    let (closed_days, closed_states, removed_states) = closed_days;
     let (items, states) = tauri::async_runtime::spawn_blocking(move || {
-        let items = client.fetch_assigned(closed_days)?;
+        let items = client.fetch_assigned(closed_days, &closed_states, &removed_states)?;
         let mut types: Vec<String> = items.iter().map(|i| i.item_type.clone()).collect();
         types.sort();
         types.dedup();

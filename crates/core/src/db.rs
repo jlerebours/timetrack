@@ -192,7 +192,9 @@ impl Db {
         }
         let mut stale = self.conn.prepare(
             "SELECT id, azure_id FROM task WHERE source = 'azure' AND archived = 0
-             AND NOT EXISTS (SELECT 1 FROM time_entry e WHERE e.task_id = task.id)",
+             AND NOT EXISTS (SELECT 1 FROM time_entry e WHERE e.task_id = task.id AND e.ended_at IS NULL)
+             AND COALESCE((SELECT SUM(e.ended_at - e.started_at) FROM time_entry e
+                           WHERE e.task_id = task.id AND e.ended_at IS NOT NULL), 0) <= pushed_seconds",
         )?;
         let stale: Vec<(i64, i64)> = stale
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -317,6 +319,15 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// State names (across item types) whose category is `category`.
+    pub fn states_in_category(&self, category: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT name FROM state_def WHERE category = ?1")?;
+        let rows = stmt.query_map([category], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Time can only be pushed while the ticket is in an "in progress" state category.
     pub fn can_push(&self, task: &Task) -> Result<bool> {
         let (Some(t), Some(s)) = (&task.item_type, &task.state) else {
@@ -411,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_azure_tasks_without_time_are_archived() {
+    fn stale_azure_tasks_without_unpushed_time_are_archived() {
         let db = Db::open_in_memory().unwrap();
         let item = |id: i64, p: Option<i64>| AzureItem {
             id,
