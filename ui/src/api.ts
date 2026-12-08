@@ -63,6 +63,12 @@ export const api = {
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
   saveIcs: (url: string) => invoke<void>("save_ics", { url }),
   meetings: (from: number, to: number) => invoke<Meeting[]>("meetings", { from, to }),
+  testAzure: (org: string, project: string, pat: string | null) =>
+    invoke<string>("test_azure", { org, project, pat }),
+  testIcs: (url: string | null) => {
+    const from = Math.floor(Date.now() / 1000);
+    return invoke<string>("test_ics", { url, from, to: from + 7 * 86400 });
+  },
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),

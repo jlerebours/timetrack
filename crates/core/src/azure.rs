@@ -320,6 +320,15 @@ impl Client {
             .collect())
     }
 
+    /// Verifies the PAT and the project; returns a human-readable summary.
+    pub fn check(&self) -> Result<String> {
+        let me = self.get(&format!("{}/_apis/connectionData", self.base()))?;
+        let name = me["authenticatedUser"]["providerDisplayName"].as_str().unwrap_or("?").to_string();
+        let proj = self.get(&format!("{}/_apis/projects/{}?{API}", self.base(), self.project))?;
+        let pname = proj["name"].as_str().unwrap_or(&self.project);
+        Ok(format!("Connected as {name} — project \"{pname}\" found"))
+    }
+
     /// Email/account of the PAT owner.
     pub fn me(&self) -> Result<String> {
         let b = self.get(&format!("{}/_apis/connectionData", self.base()))?;
