@@ -405,6 +405,19 @@ fn main() {
             let db = Db::open(&dir.join("timetrack.db"))?;
             app.manage(AppState { db: Mutex::new(db), ics_cache: Mutex::new(None) });
 
+            // Keep the calendar cache warm so the day view never waits on the network.
+            let bg = app.handle().clone();
+            std::thread::spawn(move || loop {
+                if let Some(url) = get_ics_url() {
+                    if let Ok(body) = timetrack_core::ics::fetch(&url) {
+                        if let Ok(mut cache) = bg.state::<AppState>().ics_cache.lock() {
+                            *cache = Some((std::time::Instant::now(), body));
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3000));
+            });
+
             if let Some(icon) = app.default_window_icon() {
                 for (_, w) in app.webview_windows() {
                     let _ = w.set_icon(icon.clone());
