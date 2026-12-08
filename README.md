@@ -9,17 +9,24 @@ Tauri desktop app to track time on Azure DevOps work items and local tasks.
 - Manual "Push": adds unpushed time (hours) to `Microsoft.VSTS.Scheduling.CompletedWork`
 - Data in SQLite (app data dir); the PAT is stored in the OS keyring
 
-## Setup
+## Setup (podman, nothing installed on the host)
 
-1. Install Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-   (Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev`).
-2. `npm install`
-3. `npm run tauri dev`
-4. In Settings, enter organization, project and a PAT with *Work Items: Read & write*.
+```
+./dev.sh image   # build the toolchain image (once)
+./dev.sh dev     # run the app (Wayland/X11 forwarded from the host)
+./dev.sh test    # cargo test -p timetrack-core
+./dev.sh build   # release binary + bundles into ./out
+./dev.sh shell   # shell in the container
+```
+
+Cargo target, node_modules, keyring and app data live in named podman volumes.
+The PAT is stored in a gnome-keyring inside the container (persisted in a volume).
+In Settings, enter organization, project and a PAT with *Work Items: Read & write*.
+The system tray icon may not show inside the container; the compact window can be toggled from the main window's session.
 
 ## Tests
 
-`cargo test -p timetrack-core` (DB logic, recap, Azure payloads).
+`./dev.sh test` (DB logic, recap, Azure payloads).
 
 ## Layout
 
