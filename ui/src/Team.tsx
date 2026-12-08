@@ -82,8 +82,25 @@ export function Team() {
     });
   };
 
+  const [nameFilter, setNameFilter] = useState("");
+  const [feature, setFeature] = useState("");
+  // Every ancestor level under the Epic can be used as a "Feature" filter.
+  const segments = (ctx: string) => ctx.split("›").map((x) => x.trim()).filter((x) => x && x !== epic);
+  const features = useMemo(
+    () => [...new Set(items.flatMap((i) => segments(i.context)))].sort((a, b) => a.localeCompare(b)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, epic],
+  );
+  const needle = nameFilter.trim().toLowerCase();
+
   const shown = items
     .filter((i) => !onlyFree || !i.assignee || pending[i.id])
+    .filter((i) => !feature || segments(i.context).includes(feature))
+    .filter(
+      (i) =>
+        !needle ||
+        `${i.title} #${i.id} ${i.assignee ?? ""}`.toLowerCase().includes(needle),
+    )
     .sort((a, b) => (a.priority ?? 9) - (b.priority ?? 9) || a.id - b.id);
 
   return (
@@ -98,6 +115,22 @@ export function Team() {
         <button disabled={busy} onClick={load}>
           <RefreshCw size={14} className={busy ? "spin" : ""} /> Refresh
         </button>
+      </div>
+      <div className="team-filters">
+        <input
+          className="grow"
+          value={nameFilter}
+          placeholder="Filter by title, id or assignee…"
+          onChange={(e) => setNameFilter(e.target.value)}
+        />
+        <select value={feature} onChange={(e) => setFeature(e.target.value)}>
+          <option value="">All features</option>
+          {features.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </select>
       </div>
       {msg && <p className="msg">{msg}</p>}
       <table className="team-table">
