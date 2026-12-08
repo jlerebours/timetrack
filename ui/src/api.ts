@@ -34,6 +34,7 @@ export interface Config {
   has_pat: boolean;
   closed_days: number;
   team_epic: string;
+  team_members: string;
   has_ics: boolean;
 }
 export interface Meeting {
@@ -58,6 +59,7 @@ export const api = {
   saveConfig: (org: string, project: string, pat: string | null) =>
     invoke<void>("save_config", { org, project, pat }),
   setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
+  setTeamMembers: (members: string) => invoke<void>("set_team_members", { members }),
   setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
   teamItems: () => invoke<TeamItem[]>("team_items"),
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),

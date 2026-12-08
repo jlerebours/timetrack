@@ -119,6 +119,7 @@ struct Config {
     has_pat: bool,
     closed_days: u32,
     team_epic: String,
+    team_members: String,
     has_ics: bool,
 }
 
@@ -146,6 +147,11 @@ fn team_epic_of(db: &Db) -> String {
         .flatten()
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| "DevOps".into())
+}
+
+#[tauri::command]
+fn set_team_members(state: State<AppState>, members: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_setting("team_members", members.trim()).map_err(e)
 }
 
 #[tauri::command]
@@ -203,6 +209,7 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         has_pat: get_pat().is_some(),
         closed_days: closed_days_of(&db),
         team_epic: team_epic_of(&db),
+        team_members: db.get_setting("team_members").map_err(e)?.unwrap_or_default(),
         has_ics: get_ics_url().is_some(),
     })
 }
@@ -451,6 +458,7 @@ fn main() {
             save_config,
             set_closed_days,
             set_team_epic,
+            set_team_members,
             save_ics,
             test_azure,
             test_ics,
