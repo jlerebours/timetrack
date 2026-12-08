@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Current, Task, fmt } from "./api";
 import { categoryOf, useStateDefs } from "./state";
-import { Play, Square, X } from "lucide-react";
+import { GripVertical, Play, Square, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export function useCurrent(): Current | null {
@@ -35,6 +35,9 @@ export function Compact() {
   const win = getCurrentWindow();
   return (
     <div className="compact" data-tauri-drag-region>
+      <div className="compact-handle" title="Drag to move" data-tauri-drag-region>
+        <GripVertical size={16} data-tauri-drag-region />
+      </div>
       <div className="compact-info" data-tauri-drag-region>
         <div className="compact-row" data-tauri-drag-region>
           <span className="compact-time" data-tauri-drag-region>
