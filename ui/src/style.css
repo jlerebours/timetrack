@@ -57,3 +57,11 @@ code { background: #2d2f33; padding: 1px 4px; border-radius: 3px; }
 .prio.p2 { background: #c80; }
 .prio.p3 { background: #3b6fb6; }
 .card-foot select { max-width: 110px; font-size: 12px; }
+
+/* Fixed-height shell: only the content area scrolls, avoiding scrollbar flicker. */
+html, body, #root { height: 100%; overflow: hidden; }
+.main { display: flex; flex-direction: column; height: 100%; }
+.main > section, .main > div { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.titlebar { flex: none; }
+.main > .titlebar { flex: none; overflow: visible; }
+.board { padding-bottom: 8px; }
