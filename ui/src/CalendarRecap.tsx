@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api, dayRange, fmt, Recap } from "./api";
+import { StateBadge, useStateDefs } from "./state";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const key = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -14,6 +16,7 @@ export function CalendarRecap() {
   });
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [recap, setRecap] = useState<Recap | null>(null);
+  const defs = useStateDefs();
 
   // Monday-first grid covering the whole month.
   const offset = (month.getDay() + 6) % 7;
@@ -55,9 +58,9 @@ export function CalendarRecap() {
     <section className="recap">
       <div className="calendar">
         <div className="cal-head">
-          <button onClick={() => shift(-1)}>‹</button>
+          <button className="icon" onClick={() => shift(-1)}><ChevronLeft size={16} /></button>
           <strong>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</strong>
-          <button onClick={() => shift(1)}>›</button>
+          <button className="icon" onClick={() => shift(1)}><ChevronRight size={16} /></button>
         </div>
         <div className="cal-grid">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
@@ -86,13 +89,16 @@ export function CalendarRecap() {
         <table>
           <tbody>
             {recap?.items.map((i) => (
-              <tr key={i.task.id}>
+              <tr key={i.task.id} className={i.task.source === "local" ? "local-row" : ""}>
                 <td>
                   <span className={`badge ${i.task.source}`}>
                     {i.task.source === "azure" ? `#${i.task.azure_id}` : "local"}
                   </span>
                 </td>
                 <td>{i.task.title}</td>
+                <td>
+                  <StateBadge task={i.task} defs={defs} />
+                </td>
                 <td className="num">{fmt(i.seconds)}</td>
               </tr>
             ))}

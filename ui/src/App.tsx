@@ -1,12 +1,36 @@
 import { useCallback, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  CalendarDays,
+  Check,
+  ExternalLink,
+  KanbanSquare,
+  Minus,
+  PictureInPicture2,
+  Play,
+  Plus,
+  RefreshCw,
+  Settings as SettingsIcon,
+  Square,
+  StickyNote,
+  Timer,
+  Upload,
+  X,
+} from "lucide-react";
 import { api, fmt, StateDef, Task } from "./api";
 import { useCurrent } from "./Compact";
 import { CalendarRecap } from "./CalendarRecap";
 import { Settings } from "./Settings";
+import { CATEGORY_ORDER, categoryOf, LOCAL_STATES } from "./state";
 
 type Tab = "board" | "recap" | "settings";
+
+const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  { id: "board", label: "Board", icon: <KanbanSquare size={15} /> },
+  { id: "recap", label: "Recap", icon: <CalendarDays size={15} /> },
+  { id: "settings", label: "Settings", icon: <SettingsIcon size={15} /> },
+];
 
 export function Main() {
   const [tab, setTab] = useState<Tab>("board");
@@ -20,60 +44,84 @@ export function Main() {
   );
 }
 
-const LOCAL = "Local";
-const CATEGORY_ORDER = ["Proposed", "InProgress", "Resolved", "Completed"];
+const localKey = (s: string) => `local:${s}`;
+const isLocalKey = (k: string) => k.startsWith("local:");
 
 function categoryRank(c: string | undefined) {
   const i = CATEGORY_ORDER.indexOf(c ?? "");
   return i === -1 ? CATEGORY_ORDER.length : i;
 }
 
-/** Columns follow the Azure workflow: category order, then state order; Local first. */
-function columnsOf(tasks: Task[], defs: StateDef[]): [string, Task[]][] {
-  const rank = new Map<string, [number, number]>();
+interface Column {
+  key: string;
+  title: string;
+  category?: string;
+  tasks: Task[];
+}
+
+/** Local lane first (To Do / Doing / Done), then Azure columns by category and state order. */
+function columnsOf(tasks: Task[], defs: StateDef[]): Column[] {
+  const local: Column[] = LOCAL_STATES.map((s) => ({
+    key: localKey(s),
+    title: s,
+    category: categoryOf({ source: "local", state: s } as Task, defs),
+    tasks: tasks.filter((t) => t.source === "local" && (t.state ?? "To Do") === s),
+  }));
+
+  const rank = new Map<string, [number, number, string]>();
   for (const d of defs) {
-    const r: [number, number] = [categoryRank(d.category), d.ord];
+    const r: [number, number, string] = [categoryRank(d.category), d.ord, d.category];
     const old = rank.get(d.name);
     if (!old || r[0] < old[0] || (r[0] === old[0] && r[1] < old[1])) rank.set(d.name, r);
   }
   const map = new Map<string, Task[]>();
   for (const d of rank.keys()) map.set(d, []);
-  for (const t of tasks) {
-    const col = t.source === "local" ? LOCAL : t.state || "Unknown";
+  for (const t of tasks.filter((x) => x.source === "azure")) {
+    const col = t.state || "Unknown";
     map.set(col, [...(map.get(col) ?? []), t]);
   }
-  const key = (c: string): [number, number] =>
-    c === LOCAL ? [-1, 0] : rank.get(c) ?? [CATEGORY_ORDER.length, 0];
-  return [...map.entries()].sort((a, b) => {
-    const ka = key(a[0]);
-    const kb = key(b[0]);
-    return ka[0] - kb[0] || ka[1] - kb[1] || a[0].localeCompare(b[0]);
-  });
+  const azure: Column[] = [...map.entries()]
+    .map(([name, ts]) => ({ key: name, title: name, category: rank.get(name)?.[2], tasks: ts }))
+    .sort((a, b) => {
+      const ka = rank.get(a.key) ?? [CATEGORY_ORDER.length, 0];
+      const kb = rank.get(b.key) ?? [CATEGORY_ORDER.length, 0];
+      return ka[0] - kb[0] || ka[1] - kb[1] || a.title.localeCompare(b.title);
+    });
+  return [...local, ...azure];
 }
 
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const w = getCurrentWindow();
+  const cur = useCurrent();
   return (
     <header className="titlebar" data-tauri-drag-region>
-      <nav>
-        {(["board", "recap", "settings"] as Tab[]).map((t) => (
-          <button key={t} className={t === tab ? "active" : ""} onClick={() => setTab(t)}>
-            {t}
+      <span className="brand" data-tauri-drag-region>
+        <Timer size={16} /> Timetrack
+      </span>
+      <nav className="tabs">
+        {TABS.map((t) => (
+          <button key={t.id} className={t.id === tab ? "active" : ""} onClick={() => setTab(t.id)}>
+            {t.icon} {t.label}
           </button>
         ))}
       </nav>
       <span className="grow" data-tauri-drag-region />
-      <button title="Show/hide the compact timer" onClick={() => api.toggleWindow("compact")}>
-        ⧉ Compact
+      {cur && (
+        <span className="now" data-tauri-drag-region title={cur.task.title}>
+          <span className="dot" /> {fmt(cur.elapsed_seconds)}
+        </span>
+      )}
+      <button className="icon" title="Show/hide the compact timer" onClick={() => api.toggleWindow("compact")}>
+        <PictureInPicture2 size={15} />
       </button>
-      <button title="Minimize" onClick={() => w.minimize()}>
-        –
+      <button className="icon" title="Minimize" onClick={() => w.minimize()}>
+        <Minus size={15} />
       </button>
-      <button title="Maximize / restore" onClick={() => w.toggleMaximize()}>
-        ▢
+      <button className="icon" title="Maximize / restore" onClick={() => w.toggleMaximize()}>
+        <Square size={13} />
       </button>
-      <button title="Quit" className="close" onClick={() => w.close()}>
-        ✕
+      <button className="icon close" title="Quit" onClick={() => w.close()}>
+        <X size={15} />
       </button>
     </header>
   );
@@ -98,15 +146,6 @@ function Board() {
     api.boardStates().then(setDefs);
     return api.listTasks().then(setTasks);
   }, []);
-  const stateNames = (t: Task) =>
-    defs.filter((d) => d.item_type === t.item_type).sort((a, b) => a.ord - b.ord).map((d) => d.name);
-  const category = (t: Task) =>
-    defs.find((d) => d.item_type === t.item_type && d.name === t.state)?.category;
-  const move = (id: number, state: string) => {
-    const t = tasks.find((x) => x.id === id);
-    if (t && t.source === "azure" && t.state !== state)
-      run(() => api.moveTask(id, state), () => `Moved #${t.azure_id} to ${state}`);
-  };
   // Refresh on timer changes so per-task totals stay current.
   useEffect(() => {
     refresh();
@@ -124,9 +163,21 @@ function Board() {
     setBusy(false);
   };
 
+  const stateNames = (t: Task) =>
+    t.source === "local"
+      ? LOCAL_STATES
+      : defs.filter((d) => d.item_type === t.item_type).sort((a, b) => a.ord - b.ord).map((d) => d.name);
+  const category = (t: Task) => categoryOf(t, defs);
+  const move = (id: number, state: string) => {
+    const t = tasks.find((x) => x.id === id);
+    if (!t || t.state === state) return;
+    run(() => api.moveTask(id, state), () => `Moved ${t.source === "azure" ? `#${t.azure_id}` : "task"} to ${state}`);
+  };
+
   return (
     <section className="board-view">
       <form
+        className="toolbar"
         onSubmit={(ev) => {
           ev.preventDefault();
           if (!title.trim()) return;
@@ -134,12 +185,18 @@ function Board() {
           setTitle("");
         }}
       >
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Quick add a local task…"
-        />
-        <button type="submit">Add</button>
+        <div className="addbox">
+          <StickyNote size={15} />
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Quick add a local task…"
+          />
+          <button type="submit" className="primary" title="Add local task">
+            <Plus size={15} /> Add
+          </button>
+        </div>
+        <span className="grow" />
         <select
           disabled={busy}
           title="Closed tickets to keep on the board"
@@ -160,138 +217,146 @@ function Board() {
           ))}
         </select>
         <button type="button" disabled={busy} onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
-          Sync Azure
+          <RefreshCw size={14} className={busy ? "spin" : ""} /> Sync Azure
         </button>
-        {busy && <span className="spinner" title="Working…" />}
       </form>
       {msg && <p className="msg">{msg}</p>}
       <div className="board">
-        {columnsOf(tasks, defs).map(([col, items]) => (
+        {columnsOf(tasks, defs).map((col) => (
           <div
-            key={col}
-            className={`column ${over === col ? "over" : ""}`}
-            onDragOver={(e) => (e.preventDefault(), setOver(col))}
+            key={col.key}
+            className={`column cat-${col.category ?? "Unknown"} ${isLocalKey(col.key) ? "local-col" : ""} ${over === col.key ? "over" : ""}`}
+            onDragOver={(e) => (e.preventDefault(), setOver(col.key))}
             onDragLeave={() => setOver(null)}
             onDrop={(e) => {
               e.preventDefault();
               setOver(null);
-              const id = Number(e.dataTransfer.getData("text/plain"));
-              if (id && col !== LOCAL) move(id, col);
+              const t = tasks.find((x) => x.id === Number(e.dataTransfer.getData("text/plain")));
+              if (!t || isLocalKey(col.key) !== (t.source === "local")) return;
+              move(t.id, col.title);
             }}
           >
             <h4>
-              {col} <small>{items.length}</small>
+              {isLocalKey(col.key) && <StickyNote size={13} />}
+              {col.title} <small>{col.tasks.length}</small>
             </h4>
             <div className="cards">
-            {items.map((t) => {
-              const running = cur?.task.id === t.id;
-              const unpushed = t.total_seconds - t.pushed_seconds;
-              return (
-                <div
-                  key={t.id}
-                  className={`card ${running ? "running" : ""}`}
-                  draggable={t.source === "azure"}
-                  onDragStart={(e) => e.dataTransfer.setData("text/plain", String(t.id))}
-                >
-                  {t.context && <div className="ctx">{t.context}</div>}
-                  <div>
-                    {t.priority != null && <span className={`prio p${t.priority}`}>P{t.priority}</span>}{" "}
-                    {t.item_type && <span className="badge type">{t.item_type}</span>}{" "}
-                    <span
-                      className={`badge ${t.source}`}
-                      title={t.url ? "Open in Azure DevOps" : undefined}
-                      style={t.url ? { cursor: "pointer" } : undefined}
-                      onClick={() => t.url && openUrl(t.url)}
-                    >
-                      {t.source === "azure" ? `#${t.azure_id}` : "local"}
-                    </span>{" "}
-                    {t.url ? (
-                      <a href="#" title="Open in Azure DevOps" onClick={(e) => (e.preventDefault(), openUrl(t.url!))}>
-                        {t.title}
-                      </a>
-                    ) : (
-                      t.title
-                    )}
-                  </div>
-                  <div className="card-foot">
-                    <span className="num">
-                      {fmt(t.total_seconds + (running ? cur!.elapsed_seconds : 0))}
-                    </span>
-                    {running ? (
-                      <button onClick={() => run(api.stopTimer)}>Stop</button>
-                    ) : (
-                      (t.source === "local" || category(t) === "InProgress") && (
-                        <button onClick={() => run(() => api.startTask(t.id))}>Start</button>
-                      )
-                    )}
-                    {(t.source === "local" || (category(t) && category(t) !== "Proposed")) && (
-                      logging === t.id ? (
-                        <form
-                          onSubmit={(ev) => {
-                            ev.preventDefault();
-                            const m = Math.round(Number(minutes));
-                            setLogging(null);
-                            if (m > 0) run(() => api.addTime(t.id, m), () => `Added ${m} min`);
-                          }}
+              {col.tasks.map((t) => {
+                const running = cur?.task.id === t.id;
+                const unpushed = t.total_seconds - t.pushed_seconds;
+                const cat = category(t);
+                const canLog = t.source === "local" || (cat && cat !== "Proposed");
+                const canPush = unpushed >= 36 && cat && cat !== "Proposed";
+                return (
+                  <div
+                    key={t.id}
+                    className={`card ${t.source} ${running ? "running" : ""}`}
+                    draggable
+                    onDragStart={(e) => e.dataTransfer.setData("text/plain", String(t.id))}
+                  >
+                    {t.context && <div className="ctx">{t.context}</div>}
+                    <div className="card-title">
+                      {t.priority != null && <span className={`prio p${t.priority}`}>P{t.priority}</span>}
+                      {t.item_type && <span className="badge type">{t.item_type}</span>}
+                      {t.source === "azure" ? (
+                        <a
+                          className="idlink"
+                          href={t.url ?? "#"}
+                          title="Open in Azure DevOps"
+                          onClick={(e) => (e.preventDefault(), t.url && openUrl(t.url))}
                         >
-                          <input
-                            autoFocus
-                            type="number"
-                            min={1}
-                            style={{ width: 60, minWidth: 0 }}
-                            value={minutes}
-                            onChange={(e) => setMinutes(e.target.value)}
-                            onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
-                          />
-                          min <button type="submit">OK</button>
-                          <button type="button" title="Cancel" onClick={() => setLogging(null)}>
-                            ✕
-                          </button>
-                        </form>
+                          #{t.azure_id} <ExternalLink size={10} />
+                        </a>
                       ) : (
-                        <button
-                          title="Log time manually without the timer"
-                          onClick={() => (setMinutes("30"), setLogging(t.id))}
-                        >
-                          +⏱
+                        <span className="badge local">local</span>
+                      )}
+                      <span className="title-text">{t.title}</span>
+                    </div>
+                    <div className="card-foot">
+                      <span className="num">
+                        {fmt(t.total_seconds + (running ? cur!.elapsed_seconds : 0))}
+                      </span>
+                      {running ? (
+                        <button className="stop" title="Stop timer" onClick={() => run(api.stopTimer)}>
+                          <Square size={12} /> Stop
                         </button>
-                      )
-                    )}
-                    {t.source === "azure" && (
+                      ) : (
+                        (t.source === "local" || cat === "InProgress") && (
+                          <button className="go" title="Start timer" onClick={() => run(() => api.startTask(t.id))}>
+                            <Play size={12} /> Start
+                          </button>
+                        )
+                      )}
+                      {canLog &&
+                        (logging === t.id ? (
+                          <form
+                            className="inline"
+                            onSubmit={(ev) => {
+                              ev.preventDefault();
+                              const m = Math.round(Number(minutes));
+                              setLogging(null);
+                              if (m > 0) run(() => api.addTime(t.id, m), () => `Added ${m} min`);
+                            }}
+                          >
+                            <input
+                              autoFocus
+                              type="number"
+                              min={1}
+                              value={minutes}
+                              onChange={(e) => setMinutes(e.target.value)}
+                              onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
+                            />
+                            min
+                            <button type="submit" className="icon" title="Add">
+                              <Check size={14} />
+                            </button>
+                            <button type="button" className="icon" title="Cancel" onClick={() => setLogging(null)}>
+                              <X size={14} />
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            className="icon"
+                            title="Log time manually without the timer"
+                            onClick={() => (setMinutes("30"), setLogging(t.id))}
+                          >
+                            <Plus size={14} />
+                            <Timer size={14} />
+                          </button>
+                        ))}
                       <select
                         value={t.state ?? ""}
-                        title="Change the Azure state"
+                        title={t.source === "azure" ? "Change the Azure state" : "Change the status"}
                         onChange={(e) => move(t.id, e.target.value)}
                       >
                         {[...new Set([t.state ?? "", ...stateNames(t)])].map((n) => (
                           <option key={n}>{n}</option>
                         ))}
                       </select>
-                    )}
-                    {t.source === "azure" && (
-                      <button
-                        disabled={unpushed < 36 || !category(t) || category(t) === "Proposed"}
-                        title={
-                          !category(t) || category(t) === "Proposed"
-                            ? "Time cannot be pushed while the ticket is still new"
-                            : "Add unpushed time to CompletedWork"
-                        }
-                        onClick={() =>
-                          run(() => api.pushTime(t.id), (h) => `Pushed ${h}h to #${t.azure_id}`)
-                        }
-                      >
-                        Push {unpushed >= 36 ? fmt(unpushed) : ""}
-                      </button>
-                    )}
-                    {t.source === "local" && !running && (
-                      <button title="Archive" onClick={() => run(() => api.archiveTask(t.id))}>
-                        ✕
-                      </button>
-                    )}
+                      {t.source === "azure" && (
+                        <button
+                          disabled={!canPush}
+                          title={
+                            !cat || cat === "Proposed"
+                              ? "Time cannot be pushed while the ticket is still new"
+                              : "Add unpushed time to CompletedWork"
+                          }
+                          onClick={() =>
+                            run(() => api.pushTime(t.id), (h) => `Pushed ${h}h to #${t.azure_id}`)
+                          }
+                        >
+                          <Upload size={12} /> Push {unpushed >= 36 ? fmt(unpushed) : ""}
+                        </button>
+                      )}
+                      {t.source === "local" && !running && (
+                        <button className="icon" title="Archive" onClick={() => run(() => api.archiveTask(t.id))}>
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           </div>
         ))}

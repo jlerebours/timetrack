@@ -188,12 +188,21 @@ fn board_states(state: State<AppState>) -> CmdResult<Vec<StateDef>> {
 /// Changes the Azure state of a ticket, then mirrors it locally.
 #[tauri::command]
 async fn move_task(app: AppHandle, id: i64, new_state: String) -> CmdResult<()> {
-    let (client, task) = {
+    let task = {
         let state = app.state::<AppState>();
         let db = state.db.lock().map_err(e)?;
-        (client(&db)?, db.get_task(id).map_err(e)?)
+        let task = db.get_task(id).map_err(e)?;
+        if task.source == "local" {
+            return db.set_state(id, &new_state).map_err(e);
+        }
+        task
     };
-    let azure_id = task.azure_id.ok_or("Local tasks have no Azure state")?;
+    let client = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(e)?;
+        client(&db)?
+    };
+    let azure_id = task.azure_id.ok_or("Not an Azure task")?;
     let target = new_state.clone();
     tauri::async_runtime::spawn_blocking(move || client.update_state(azure_id, &target))
         .await

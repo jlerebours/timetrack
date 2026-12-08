@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, Current, fmt } from "./api";
+import { Square, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export function useCurrent(): Current | null {
@@ -26,12 +27,12 @@ export function Compact() {
         </div>
       </div>
       {cur && (
-        <button title="Stop" onClick={() => api.stopTimer()}>
-          ■
+        <button className="icon stop" title="Stop" onClick={() => api.stopTimer()}>
+          <Square size={14} />
         </button>
       )}
-      <button title="Hide" onClick={() => getCurrentWindow().hide()}>
-        ×
+      <button className="icon" title="Hide" onClick={() => getCurrentWindow().hide()}>
+        <X size={14} />
       </button>
     </div>
   );
