@@ -64,10 +64,10 @@ export function CalendarRecap() {
       .finally(() => setSyncing(false));
   };
 
-  // Calendar: refetch on day change and every hour (backend caches for 1 hour; the button forces).
+  // Calendar: the backend refreshes its cache hourly in the background; the button forces a fetch.
   useEffect(() => {
     loadMeetings(false);
-    const id = setInterval(() => loadMeetings(true), 3600_000);
+    const id = setInterval(() => loadMeetings(false), 300_000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
