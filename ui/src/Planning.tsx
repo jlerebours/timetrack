@@ -61,15 +61,32 @@ export function Planning() {
   const [addTitle, setAddTitle] = useState("");
   const [adding, setAdding] = useState<Slot | "TODO" | null>(null);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");
+  const [notes, setNotes] = useState<{ text: string; done: boolean }[]>([]);
+  const [newNote, setNewNote] = useState("");
   useEffect(() => {
     let live = true;
-    setNote("");
-    api.getNote(selected).then((n) => live && setNote(n)).catch(() => {});
+    setNotes([]);
+    setNewNote("");
+    api
+      .getNote(selected)
+      .then((raw) => {
+        if (!live || !raw) return;
+        try {
+          setNotes(JSON.parse(raw));
+        } catch {
+          // Older free-text notes: one item per line.
+          setNotes(raw.split("\n").filter((l) => l.trim()).map((text) => ({ text, done: false })));
+        }
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
   }, [selected]);
+  const saveNotes = (next: { text: string; done: boolean }[]) => {
+    setNotes(next);
+    api.setNote(selected, next.length ? JSON.stringify(next) : "").catch((e) => setErr(String(e)));
+  };
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -345,13 +362,33 @@ export function Planning() {
         </section>
         <section className="panel">
           <h3>Notes / questions</h3>
-          <textarea
-            className="notes"
-            value={note}
-            placeholder="Notes, questions, things to remember for this day…"
-            onChange={(e) => setNote(e.target.value)}
-            onBlur={() => api.setNote(selected, note).catch((e) => setErr(String(e)))}
-          />
+          {notes.map((n, i) => (
+            <div key={i} className={"note-row" + (n.done ? " done" : "")}>
+              <input
+                type="checkbox"
+                checked={n.done}
+                onChange={() => saveNotes(notes.map((x, j) => (j === i ? { ...x, done: !x.done } : x)))}
+              />
+              <span className="grow">{n.text}</span>
+              <button className="icon" title="Remove" onClick={() => saveNotes(notes.filter((_, j) => j !== i))}>
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+          <form
+            className="inline plan-add"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              if (!newNote.trim()) return;
+              saveNotes([...notes, { text: newNote.trim(), done: false }]);
+              setNewNote("");
+            }}
+          >
+            <input value={newNote} placeholder="Add a note or question…" onChange={(e) => setNewNote(e.target.value)} />
+            <button type="submit" className="icon" title="Add">
+              <Plus size={14} />
+            </button>
+          </form>
         </section>
         {grand > 0 && (
           <div className="split panel">
