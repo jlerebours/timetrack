@@ -120,7 +120,7 @@ function Board() {
   };
 
   return (
-    <section>
+    <section className="board-view">
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
@@ -175,6 +175,7 @@ function Board() {
             <h4>
               {col} <small>{items.length}</small>
             </h4>
+            <div className="cards">
             {items.map((t) => {
               const running = cur?.task.id === t.id;
               const unpushed = t.total_seconds - t.pushed_seconds;
@@ -249,6 +250,7 @@ function Board() {
                 </div>
               );
             })}
+            </div>
           </div>
         ))}
       </div>

@@ -65,3 +65,10 @@ html, body, #root { height: 100%; overflow: hidden; }
 .titlebar { flex: none; }
 .main > .titlebar { flex: none; overflow: visible; }
 .board { padding-bottom: 8px; }
+
+/* Board fills the window; each column scrolls under its fixed header. */
+.main > section.board-view { display: flex; flex-direction: column; overflow: hidden; }
+.board-view .board { flex: 1; min-height: 0; align-items: stretch; overflow-y: hidden; }
+.board-view .column { display: flex; flex-direction: column; min-height: 0; }
+.board-view .column h4 { flex: none; }
+.board-view .cards { flex: 1; min-height: 0; overflow-y: auto; }
