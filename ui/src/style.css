@@ -171,3 +171,6 @@ textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 12px; background: #2f4a73; font-size: 13px; }
 .chip .icon { padding: 2px; }
 .chips .picker-list { left: 0; right: auto; }
+.tl-loose { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; }
+.tl-chip { padding: 2px 8px; border-radius: 10px; background: #2f6fb8; }
+.tl-chip.local { background: #5f449e; }

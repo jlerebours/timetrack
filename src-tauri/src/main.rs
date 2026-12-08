@@ -250,15 +250,16 @@ fn start_task(state: State<AppState>, id: i64) -> CmdResult<()> {
     db.start_timer(id, now()).map_err(e)
 }
 
-/// Adds a finished time entry (minutes) without running the timer.
+/// Adds a finished time entry (minutes) without running the timer, on the day starting at `day`
+/// (unix seconds), at `start` if given, else unscheduled.
 #[tauri::command]
-fn add_time(state: State<AppState>, id: i64, minutes: i64) -> CmdResult<()> {
+fn add_time(state: State<AppState>, id: i64, minutes: i64, day: i64, start: Option<i64>) -> CmdResult<()> {
     let db = state.db.lock().map_err(e)?;
     let task = db.get_task(id).map_err(e)?;
     if !db.can_log(&task).map_err(e)? {
         return Err("Time cannot be logged on a ticket that is still new".into());
     }
-    db.add_manual_time(id, minutes * 60, now()).map_err(e)
+    db.add_manual_time(id, minutes * 60, start.unwrap_or(day), start.is_none()).map_err(e)
 }
 
 #[tauri::command]

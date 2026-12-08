@@ -46,6 +46,8 @@ pub struct DayEntry {
     pub task: Task,
     pub start: i64,
     pub end: i64,
+    /// Logged for the day without a precise time.
+    pub unscheduled: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -142,6 +144,17 @@ impl Db {
         db.add_column_if_missing("priority", "INTEGER")?;
         db.add_column_if_missing("rank", "REAL")?;
         db.add_column_if_missing("context", "TEXT")?;
+        let has_manual = db
+            .conn
+            .prepare("PRAGMA table_info(time_entry)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|c| c == "manual");
+        if !has_manual {
+            db.conn
+                .execute("ALTER TABLE time_entry ADD COLUMN manual INTEGER NOT NULL DEFAULT 0", [])?;
+        }
         db.conn.execute(
             "UPDATE task SET state = 'To Do' WHERE source = 'local' AND state IS NULL",
             [],
@@ -309,16 +322,16 @@ impl Db {
 
     pub fn day_entries(&self, from: i64, to: i64, now: i64) -> Result<Vec<DayEntry>> {
         let mut stmt = self.conn.prepare(
-            "SELECT task_id, MAX(started_at, ?1), MIN(COALESCE(ended_at, ?3), ?2)
+            "SELECT task_id, MAX(started_at, ?1), MIN(COALESCE(ended_at, ?3), ?2), manual
              FROM time_entry
              WHERE started_at < ?2 AND COALESCE(ended_at, ?3) > ?1
              ORDER BY started_at",
         )?;
-        let rows: Vec<(i64, i64, i64)> = stmt
-            .query_map(params![from, to, now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        let rows: Vec<(i64, i64, i64, bool)> = stmt
+            .query_map(params![from, to, now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
         rows.into_iter()
-            .map(|(id, start, end)| Ok(DayEntry { task: self.get_task(id)?, start, end }))
+            .map(|(id, start, end, unscheduled)| Ok(DayEntry { task: self.get_task(id)?, start, end, unscheduled }))
             .collect()
     }
 
@@ -392,15 +405,16 @@ impl Db {
         Ok(task.source == "azure" && self.can_log(task)?)
     }
 
-    /// Records `seconds` as a finished entry ending at `now`.
-    pub fn add_manual_time(&self, task_id: i64, seconds: i64, now: i64) -> Result<()> {
+    /// Records `seconds` as a finished entry starting at `started_at`. Without a precise time
+    /// (`unscheduled`), the entry only counts for the day and is not placed on the timeline.
+    pub fn add_manual_time(&self, task_id: i64, seconds: i64, started_at: i64, unscheduled: bool) -> Result<()> {
         if seconds <= 0 {
             return Err(Error::Invalid("Duration must be positive".into()));
         }
         self.get_task(task_id)?;
         self.conn.execute(
-            "INSERT INTO time_entry (task_id, started_at, ended_at) VALUES (?1, ?2, ?3)",
-            params![task_id, now - seconds, now],
+            "INSERT INTO time_entry (task_id, started_at, ended_at, manual) VALUES (?1, ?2, ?3, ?4)",
+            params![task_id, started_at, started_at + seconds, unscheduled],
         )?;
         Ok(())
     }
@@ -523,13 +537,13 @@ mod tests {
         assert!(!db.can_push(&t(&db)).unwrap() && !db.can_start(&t(&db)).unwrap());
         db.set_state(id, "Doing").unwrap();
         assert!(db.can_push(&t(&db)).unwrap() && db.can_start(&t(&db)).unwrap());
-        db.add_manual_time(id, 1800, 10_000).unwrap();
+        db.add_manual_time(id, 1800, 10_000, true).unwrap();
         assert_eq!(t(&db).total_seconds, 1800);
         let l = db.create_local_task("L").unwrap();
         assert_eq!(l.state.as_deref(), Some("To Do"));
         db.set_state(l.id, "Done").unwrap();
         assert!(db.set_state(l.id, " ").is_err());
-        assert!(db.add_manual_time(id, 0, 10_000).is_err());
+        assert!(db.add_manual_time(id, 0, 10_000, true).is_err());
     }
 
     #[test]
