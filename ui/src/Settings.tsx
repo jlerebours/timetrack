@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Plug } from "lucide-react";
+import { Plug, X } from "lucide-react";
 import { api, Config } from "./api";
+import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
   const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false });
+  const [candidates, setCandidates] = useState<Member[]>([]);
+  const team = parseMembers(cfg.team_members);
   const [pat, setPat] = useState("");
   const [ics, setIcs] = useState("");
   const [link, setLink] = useState("");
@@ -28,6 +31,8 @@ export function Settings() {
   };
   useEffect(() => {
     api.getConfig().then(setCfg);
+    // Suggestions for the team picker; silently empty when Azure is not configured yet.
+    api.teamItems().then((d) => setCandidates(d.people)).catch(() => {});
   }, []);
 
   const onLink = (v: string) => {
@@ -126,16 +131,29 @@ export function Settings() {
       </button>{" "}
       {result("epic")}
       <p className="hint">
-        Your team, one per line: <code>Name &lt;email&gt;</code> or just an email. They appear as one-click assign
-        buttons in the Team tab.
+        Your team: the Team tab only proposes these people (everyone seen on the Epic if the list is empty). Type a
+        name or email to pick from the Epic's people, or enter a full email.
       </p>
-      <textarea
-        className="wide"
-        rows={4}
-        placeholder={"Alice Martin <alice@corp.com>\nbob@corp.com"}
-        value={cfg.team_members}
-        onChange={(e) => setCfg({ ...cfg, team_members: e.target.value })}
-      />
+      <div className="chips">
+        {team.map((m) => (
+          <span key={m.email} className="chip" title={m.email}>
+            {m.name}
+            <button
+              type="button"
+              className="icon"
+              title="Remove"
+              onClick={() => setCfg({ ...cfg, team_members: serializeMembers(team.filter((x) => x.email !== m.email)) })}
+            >
+              <X size={12} />
+            </button>
+          </span>
+        ))}
+        <PersonPicker
+          people={candidates.filter((c) => !team.some((m) => m.email.toLowerCase() === c.email.toLowerCase()))}
+          placeholder="add a member…"
+          onPick={(m) => setCfg({ ...cfg, team_members: serializeMembers([...team, m]) })}
+        />
+      </div>
 
       <h3>6. Outlook calendar (meetings)</h3>
       <p className="hint">

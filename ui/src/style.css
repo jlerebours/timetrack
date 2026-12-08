@@ -167,3 +167,7 @@ textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
 .tl-block.meeting { background: #a77614; }
 .tl-block.azure { background: #2f6fb8; }
 .tl-block.local { background: #5f449e; border-style: dashed; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 12px; background: #2f4a73; font-size: 13px; }
+.chip .icon { padding: 2px; }
+.chips .picker-list { left: 0; right: auto; }

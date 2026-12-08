@@ -2,65 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Undo2, UserCheck } from "lucide-react";
 import { api, TeamItem } from "./api";
-
-function PersonPicker({ people, onPick }: { people: Member[]; onPick: (m: Member) => void }) {
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
-  const needle = q.trim().toLowerCase();
-  const list = people.filter(
-    (p) => !needle || p.name.toLowerCase().includes(needle) || p.email.toLowerCase().includes(needle),
-  );
-  const choose = (m: Member) => {
-    setQ("");
-    setOpen(false);
-    onPick(m);
-  };
-  return (
-    <div className="picker">
-      <input
-        placeholder="assign to… (type name or email)"
-        value={q}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => (setQ(e.target.value), setOpen(true))}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
-          if (list.length > 0) choose(list[0]);
-          else if (q.includes("@")) choose({ name: q.trim(), email: q.trim() });
-        }}
-      />
-      {open && (list.length > 0 || q.includes("@")) && (
-        <ul className="picker-list">
-          {list.map((m) => (
-            <li key={m.email} onMouseDown={() => choose(m)}>
-              {m.name}
-              {m.name !== m.email && <span className="muted"> {m.email}</span>}
-            </li>
-          ))}
-          {list.length === 0 && <li onMouseDown={() => choose({ name: q.trim(), email: q.trim() })}>Assign to {q.trim()}</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
+import { Member, parseMembers, PersonPicker } from "./people";
 
 const UNDO_SECONDS = 6;
-
-interface Member {
-  name: string;
-  email: string;
-}
-
-function parseMembers(raw: string): Member[] {
-  return raw
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^(.*?)\s*<([^>]+)>$/);
-      return m ? { name: m[1] || m[2], email: m[2] } : { name: l, email: l };
-    });
-}
 
 interface Pending {
   label: string;
@@ -102,13 +46,8 @@ export function Team() {
     load();
   }, []);
 
-  // Configured team first, then anyone assigned on the Epic, closed tickets included.
-  const people = useMemo(() => {
-    const m = new Map<string, Member>();
-    for (const x of members) m.set(x.email.toLowerCase(), x);
-    for (const p of known) if (!m.has(p.email.toLowerCase())) m.set(p.email.toLowerCase(), p);
-    return [...m.values()];
-  }, [known, members]);
+  // Restricted to the configured team; with none configured, everyone seen on the Epic.
+  const people = useMemo(() => (members.length > 0 ? members : known), [known, members]);
 
   const commit = async (id: number, target: string | null) => {
     setBusy(true);
