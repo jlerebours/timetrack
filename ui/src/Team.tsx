@@ -1,7 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink, RefreshCw, Undo2, UserCheck, UserPlus } from "lucide-react";
+import { ExternalLink, RefreshCw, Undo2, UserCheck } from "lucide-react";
 import { api, TeamItem } from "./api";
+
+function PersonPicker({ people, onPick }: { people: Member[]; onPick: (m: Member) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const needle = q.trim().toLowerCase();
+  const list = people.filter(
+    (p) => !needle || p.name.toLowerCase().includes(needle) || p.email.toLowerCase().includes(needle),
+  );
+  const choose = (m: Member) => {
+    setQ("");
+    setOpen(false);
+    onPick(m);
+  };
+  return (
+    <div className="picker">
+      <input
+        placeholder="assign to… (type name or email)"
+        value={q}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => (setQ(e.target.value), setOpen(true))}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          if (list.length > 0) choose(list[0]);
+          else if (q.includes("@")) choose({ name: q.trim(), email: q.trim() });
+        }}
+      />
+      {open && (list.length > 0 || q.includes("@")) && (
+        <ul className="picker-list">
+          {list.map((m) => (
+            <li key={m.email} onMouseDown={() => choose(m)}>
+              {m.name}
+              {m.name !== m.email && <span className="muted"> {m.email}</span>}
+            </li>
+          ))}
+          {list.length === 0 && <li onMouseDown={() => choose({ name: q.trim(), email: q.trim() })}>Assign to {q.trim()}</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 const UNDO_SECONDS = 6;
 
@@ -32,7 +73,6 @@ export function Team() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [onlyFree, setOnlyFree] = useState(true);
-  const [who, setWho] = useState<Record<number, string>>({});
   const [members, setMembers] = useState<Member[]>([]);
   const [pending, setPending] = useState<Record<number, Pending>>({});
   const pendingRef = useRef(pending);
@@ -55,11 +95,15 @@ export function Team() {
     load();
   }, []);
 
+  // Configured team first, then anyone already assigned on the Epic.
   const people = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const i of items) if (i.assignee_id) m.set(i.assignee_id, i.assignee ?? i.assignee_id);
-    return [...m.entries()];
-  }, [items]);
+    const m = new Map<string, Member>();
+    for (const x of members) m.set(x.email.toLowerCase(), x);
+    for (const i of items)
+      if (i.assignee_id && !m.has(i.assignee_id.toLowerCase()))
+        m.set(i.assignee_id.toLowerCase(), { name: i.assignee ?? i.assignee_id, email: i.assignee_id });
+    return [...m.values()];
+  }, [items, members]);
 
   const commit = async (id: number, target: string | null) => {
     setBusy(true);
@@ -112,13 +156,6 @@ export function Team() {
         </button>
       </div>
       {msg && <p className="msg">{msg}</p>}
-      <datalist id="people">
-        {people.map(([id, name]) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </datalist>
       <table className="team-table">
         <tbody>
           {shown.map((i) => (
@@ -150,24 +187,10 @@ export function Team() {
                 <button title="Assign to me" onClick={() => assign(i.id, null, "me")}>
                   <UserCheck size={14} /> Me
                 </button>
-                {members.map((m) => (
-                  <button key={m.email} className="member" title={m.email} onClick={() => assign(i.id, m.email, m.name)}>
-                    {m.name}
-                  </button>
-                ))}
-                <input
-                  list="people"
-                  placeholder="email or pick…"
-                  value={who[i.id] ?? ""}
-                  onChange={(e) => setWho({ ...who, [i.id]: e.target.value })}
+                <PersonPicker
+                  people={people}
+                  onPick={(m) => assign(i.id, m.email, m.name)}
                 />
-                <button
-                  disabled={!who[i.id]?.trim()}
-                  title="Assign to this person"
-                  onClick={() => assign(i.id, who[i.id].trim(), who[i.id].trim())}
-                >
-                  <UserPlus size={14} />
-                </button>
               </td>
               )}
             </tr>

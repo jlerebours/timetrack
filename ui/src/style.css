@@ -148,3 +148,9 @@ tr.meeting-row { background: #3a3220; }
 .team-table .member { padding: 2px 8px; font-size: 12px; }
 .team-table .pending { font-size: 12px; opacity: .8; margin-right: 8px; }
 textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
+.picker { position: relative; display: inline-block; }
+.picker input { width: 210px; }
+.picker-list { position: absolute; z-index: 20; top: 100%; right: 0; min-width: 100%; max-height: 220px; overflow: auto; margin: 2px 0 0; padding: 4px 0; list-style: none; background: #222; border: 1px solid #444; border-radius: 6px; box-shadow: 0 6px 20px #0008; }
+.picker-list li { padding: 5px 10px; cursor: pointer; white-space: nowrap; font-size: 13px; }
+.picker-list li:hover { background: #2f4a73; }
+.picker-list .muted { opacity: .55; font-size: 11px; }
