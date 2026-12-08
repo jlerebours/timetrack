@@ -5,7 +5,7 @@ import { api, Config } from "./api";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", has_ics: false });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false });
   const [pat, setPat] = useState("");
   const [ics, setIcs] = useState("");
   const [link, setLink] = useState("");
@@ -125,6 +125,17 @@ export function Settings() {
         <Plug size={14} /> Test epic
       </button>{" "}
       {result("epic")}
+      <p className="hint">
+        Your team, one per line: <code>Name &lt;email&gt;</code> or just an email. They appear as one-click assign
+        buttons in the Team tab.
+      </p>
+      <textarea
+        className="wide"
+        rows={4}
+        placeholder={"Alice Martin <alice@corp.com>\nbob@corp.com"}
+        value={cfg.team_members}
+        onChange={(e) => setCfg({ ...cfg, team_members: e.target.value })}
+      />
 
       <h3>6. Outlook calendar (meetings)</h3>
       <p className="hint">
@@ -161,6 +172,7 @@ export function Settings() {
               await api.saveConfig(cfg.org, cfg.project, pat || null);
               await api.setClosedDays(cfg.closed_days);
               await api.setTeamEpic(cfg.team_epic);
+              await api.setTeamMembers(cfg.team_members);
               if (ics.trim()) await api.saveIcs(ics);
               setIcs("");
               setPat("");

@@ -145,3 +145,6 @@ tr.meeting-row { background: #3a3220; }
 .meetings-head { display: flex; align-items: center; gap: 8px; }
 .meetings-head .muted { font-size: 11px; font-weight: normal; opacity: .6; }
 .compact-handle svg { pointer-events: none; }
+.team-table .member { padding: 2px 8px; font-size: 12px; }
+.team-table .pending { font-size: 12px; opacity: .8; margin-right: 8px; }
+textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
