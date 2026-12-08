@@ -421,7 +421,8 @@ function Board() {
               <button type="button" className={"chip" + (logSlot === "PM" ? " on" : "")} onClick={() => setLogSlot("PM")}>
                 PM
               </button>
-              <span className="grow" />
+            </div>
+            <div className="row actions">
               <button type="button" onClick={() => setLogging(null)}>
                 Cancel
               </button>
