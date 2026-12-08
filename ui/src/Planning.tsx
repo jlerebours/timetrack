@@ -233,7 +233,10 @@ export function Planning() {
           )}
           {plans.map((p) => (
             <div key={p.id} className={`slot-row planned ${p.task.source}`}>
-              <span className="grow">{taskLabel(p.task)}</span>
+              <span className="grow">
+                      {taskLabel(p.task)}
+                      {p.task.context && <div className="ctx">{p.task.context}</div>}
+                    </span>
               <StateBadge task={p.task} defs={defs} />
               <button className="icon" title="Remove" onClick={() => act(() => api.deletePlan(p.id))}>
                 <Trash2 size={13} />
@@ -265,7 +268,10 @@ export function Planning() {
                 )}
                 {adding === sl.id && picked && (
                   <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
-                    <span className="grow">{taskLabel(picked)}</span>
+                    <span className="grow">
+                      {taskLabel(picked)}
+                      {picked.context && <div className="ctx">{picked.context}</div>}
+                    </span>
                     <DurationInput value={pickMin} onChange={setPickMin} />
                     <button type="submit" className="icon" title="Add">
                       <Check size={14} />
@@ -291,7 +297,10 @@ export function Planning() {
                         className="inline grow"
                         onSubmit={(ev) => (ev.preventDefault(), saveEdit(e))}
                       >
-                        <span className="grow">{taskLabel(e.task)}</span>
+                        <span className="grow">
+                      {taskLabel(e.task)}
+                      {e.task.context && <div className="ctx">{e.task.context}</div>}
+                    </span>
                         <DurationInput value={editMin} onChange={setEditMin} />
                         <select value={editSlot} onChange={(ev) => setEditSlot(ev.target.value as Slot)}>
                           <option value="AM">AM</option>
@@ -306,7 +315,10 @@ export function Planning() {
                       </form>
                     ) : (
                       <>
-                        <span className="grow">{taskLabel(e.task)}</span>
+                        <span className="grow">
+                      {taskLabel(e.task)}
+                      {e.task.context && <div className="ctx">{e.task.context}</div>}
+                    </span>
                         <StateBadge task={e.task} defs={defs} />
                         <span className="num">{fmt(e.end - e.start)}</span>
                         <button
