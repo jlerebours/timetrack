@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { api, clock, DayEntry, dayRange, fmt, Meeting, PlanItem, Recap, Slot, slotOf, slotStart, Task, todayStr } from "./api";
+import { DurationInput, parseDuration } from "./Duration";
 import { StateBadge, useStateDefs } from "./state";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -126,14 +127,14 @@ export function Planning() {
 
   const logTime = (ev: React.FormEvent, slot: Slot) => {
     ev.preventDefault();
-    const m = Math.round(Number(pickMin));
+    const m = parseDuration(pickMin);
     const t = picked;
     closePicker();
     if (t && m > 0) act(() => api.addTime(t.id, m, selected, slot));
   };
 
   const saveEdit = (e: DayEntry) => {
-    const minutes = Math.round(Number(editMin));
+    const minutes = parseDuration(editMin);
     setEditing(null);
     if (minutes <= 0) return;
     const start = slotOf(e.start) === editSlot ? e.start : slotStart(selected, editSlot);
@@ -265,8 +266,7 @@ export function Planning() {
                 {adding === sl.id && picked && (
                   <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
                     <span className="grow">{taskLabel(picked)}</span>
-                    <input autoFocus type="number" min={1} value={pickMin} onChange={(e) => setPickMin(e.target.value)} />
-                    min
+                    <DurationInput value={pickMin} onChange={setPickMin} />
                     <button type="submit" className="icon" title="Add">
                       <Check size={14} />
                     </button>
@@ -292,14 +292,7 @@ export function Planning() {
                         onSubmit={(ev) => (ev.preventDefault(), saveEdit(e))}
                       >
                         <span className="grow">{taskLabel(e.task)}</span>
-                        <input
-                          autoFocus
-                          type="number"
-                          min={1}
-                          value={editMin}
-                          onChange={(ev) => setEditMin(ev.target.value)}
-                        />
-                        min
+                        <DurationInput value={editMin} onChange={setEditMin} />
                         <select value={editSlot} onChange={(ev) => setEditSlot(ev.target.value as Slot)}>
                           <option value="AM">AM</option>
                           <option value="PM">PM</option>

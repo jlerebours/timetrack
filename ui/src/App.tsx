@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api, currentSlot, fmt, Slot, StateDef, Task, todayStr } from "./api";
 import { useCurrent } from "./Compact";
+import { DurationInput, parseDuration } from "./Duration";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
@@ -305,20 +306,12 @@ function Board() {
                             className="inline"
                             onSubmit={(ev) => {
                               ev.preventDefault();
-                              const m = Math.round(Number(minutes));
+                              const m = parseDuration(minutes);
                               setLogging(null);
                               if (m > 0) run(() => api.addTime(t.id, m, logDate, logSlot), () => `Added ${m} min`);
                             }}
                           >
-                            <input
-                              autoFocus
-                              type="number"
-                              min={1}
-                              value={minutes}
-                              onChange={(e) => setMinutes(e.target.value)}
-                              onKeyDown={(e) => e.key === "Escape" && setLogging(null)}
-                            />
-                            min
+                            <DurationInput value={minutes} onChange={setMinutes} />
                             <input type="date" value={logDate} onChange={(e) => setLogDate(e.target.value)} />
                             <select value={logSlot} onChange={(e) => setLogSlot(e.target.value as Slot)}>
                               <option value="AM">AM</option>
