@@ -99,7 +99,7 @@ export function Team() {
     .filter(
       (i) =>
         !needle ||
-        `${i.title} #${i.id} ${i.assignee ?? ""}`.toLowerCase().includes(needle),
+        `${i.title} #${i.id} ${i.assignee ?? ""} ${i.context}`.toLowerCase().includes(needle),
     )
     .sort((a, b) => (a.priority ?? 9) - (b.priority ?? 9) || a.id - b.id);
 
@@ -120,7 +120,7 @@ export function Team() {
         <input
           className="grow"
           value={nameFilter}
-          placeholder="Filter by title, id or assignee…"
+          placeholder="Filter by title, id, assignee or parent (US, feature)…"
           onChange={(e) => setNameFilter(e.target.value)}
         />
         <select value={feature} onChange={(e) => setFeature(e.target.value)}>

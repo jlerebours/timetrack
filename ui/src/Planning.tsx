@@ -58,7 +58,7 @@ export function Planning() {
   const [editMin, setEditMin] = useState("30");
   const [editSlot, setEditSlot] = useState<Slot>("AM");
   const [addTitle, setAddTitle] = useState("");
-  const [addSlot, setAddSlot] = useState<Slot>("AM");
+  const [adding, setAdding] = useState<Slot | null>(null);
   const [err, setErr] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
@@ -112,15 +112,16 @@ export function Planning() {
     await reload();
   };
 
-  const addPlanned = (ev: React.FormEvent) => {
+  const addPlanned = (ev: React.FormEvent, slot: Slot) => {
     ev.preventDefault();
     const text = addTitle.trim();
-    if (!text) return;
+    setAdding(null);
     setAddTitle("");
+    if (!text) return;
     act(async () => {
       const known = tasks.find((t) => taskLabel(t) === text || t.title === text);
       const task = known ?? (await api.addLocalTask(text));
-      await api.addPlan(task.id, selected, addSlot);
+      await api.addPlan(task.id, selected, slot);
     });
   };
 
@@ -214,26 +215,11 @@ export function Planning() {
             {syncError ? `error: ${syncError}` : syncedAt ? `synced ${syncedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </div>
-        <form className="inline plan-add" onSubmit={addPlanned}>
-          <input
-            list="plan-tasks"
-            value={addTitle}
-            placeholder="Plan a task: pick one or type a new local task…"
-            onChange={(e) => setAddTitle(e.target.value)}
-          />
-          <datalist id="plan-tasks">
-            {tasks.map((t) => (
-              <option key={t.id} value={taskLabel(t)} />
-            ))}
-          </datalist>
-          <select value={addSlot} onChange={(e) => setAddSlot(e.target.value as Slot)}>
-            <option value="AM">AM</option>
-            <option value="PM">PM</option>
-          </select>
-          <button type="submit" className="icon" title="Add to this day">
-            <Plus size={14} />
-          </button>
-        </form>
+        <datalist id="plan-tasks">
+          {tasks.map((t) => (
+            <option key={t.id} value={taskLabel(t)} />
+          ))}
+        </datalist>
         <div className="slots">
           {SLOTS.map((sl) => {
             const ms = meetings.filter((m) => slotOf(m.start) === sl.id);
@@ -244,7 +230,32 @@ export function Planning() {
               <div key={sl.id} className="slot">
                 <h4>
                   {sl.label} <small>{total > 0 ? fmt(total) : ""}</small>
+                  <button
+                    className="icon"
+                    title={`Plan a task for ${sl.id}`}
+                    onClick={() => (setAddTitle(""), setAdding(adding === sl.id ? null : sl.id))}
+                  >
+                    <Plus size={14} /> {sl.id}
+                  </button>
                 </h4>
+                {adding === sl.id && (
+                  <form className="inline plan-add" onSubmit={(ev) => addPlanned(ev, sl.id)}>
+                    <input
+                      autoFocus
+                      list="plan-tasks"
+                      value={addTitle}
+                      placeholder="Pick a ticket or type a new local task…"
+                      onChange={(e) => setAddTitle(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
+                    />
+                    <button type="submit" className="icon" title="Add">
+                      <Check size={14} />
+                    </button>
+                    <button type="button" className="icon" title="Cancel" onClick={() => setAdding(null)}>
+                      <X size={14} />
+                    </button>
+                  </form>
+                )}
                 {ms.map((m, k) => (
                   <div key={`m${k}`} className="slot-row meeting">
                     <span className="num">
