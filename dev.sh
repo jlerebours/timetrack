@@ -49,10 +49,10 @@ gui_args() {
   if [ "${TIMETRACK_HOST_BUS:-1}" = 1 ] && [ -S "$RUNTIME_DIR/bus" ]; then
     GUI+=(-v "$RUNTIME_DIR/bus":/tmp/xdg/bus -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/xdg/bus -e HOST_DBUS=1)
   fi
-  # The tray icon is handed to the host shell as a temp file path, so TMPDIR must be the same path on both sides.
-  TRAY_TMP="$RUNTIME_DIR/timetrack-tmp"
-  mkdir -p "$TRAY_TMP"
-  GUI+=(-v "$TRAY_TMP":"$TRAY_TMP" -e TMPDIR="$TRAY_TMP")
+  # The tray icon is handed to the host shell as a file path under $XDG_RUNTIME_DIR/tray-icon (/tmp/xdg in
+  # the container), so the same path must exist on the host.
+  mkdir -p /tmp/xdg/tray-icon
+  GUI+=(-v /tmp/xdg/tray-icon:/tmp/xdg/tray-icon)
   start_opener
 }
 
