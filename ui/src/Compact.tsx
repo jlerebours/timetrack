@@ -43,6 +43,12 @@ export function Compact() {
           <span className="compact-time" data-tauri-drag-region>
             {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
           </span>
+          <div className="compact-main" data-tauri-drag-region>
+            {cur?.task.context && (
+              <div className="compact-ctx" title={cur.task.context} data-tauri-drag-region>
+                {cur.task.context}
+              </div>
+            )}
           <select
             className="compact-select"
             value={cur ? String(cur.task.id) : ""}
@@ -59,12 +65,8 @@ export function Compact() {
                 </option>
               ))}
           </select>
-        </div>
-        {cur?.task.context && (
-          <div className="compact-ctx" title={cur.task.context} data-tauri-drag-region>
-            {cur.task.context}
           </div>
-        )}
+        </div>
       </div>
       {cur && (
         <button className="icon stop" title="Stop" onClick={() => api.stopTimer()}>
