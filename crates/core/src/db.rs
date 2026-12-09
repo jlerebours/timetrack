@@ -321,6 +321,15 @@ impl Db {
         Ok(())
     }
 
+    /// Stops the running entry at `end`, clamped between its start and `now`.
+    pub fn stop_timer_at(&self, end: i64, now: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE time_entry SET ended_at = MAX(MIN(?1, ?2), started_at) WHERE ended_at IS NULL",
+            params![end, now],
+        )?;
+        Ok(())
+    }
+
     pub fn current(&self, now: i64) -> Result<Option<Current>> {
         let row: Option<(i64, i64)> = self
             .conn
