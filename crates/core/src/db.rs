@@ -3,6 +3,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Todo {
+    pub id: i64,
+    pub title: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Task {
     pub id: i64,
     pub source: String,
@@ -154,6 +161,11 @@ impl Db {
                  day TEXT PRIMARY KEY,
                  body TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS todo (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 title TEXT NOT NULL,
+                 done INTEGER NOT NULL DEFAULT 0
+             );
              CREATE UNIQUE INDEX IF NOT EXISTS one_running_entry
                  ON time_entry ((ended_at IS NULL)) WHERE ended_at IS NULL;",
         )?;
@@ -208,6 +220,45 @@ impl Db {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    pub fn list_todos(&self) -> Result<Vec<Todo>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, title, done FROM todo ORDER BY done, id")?;
+        let rows = st.query_map([], |r| {
+            Ok(Todo { id: r.get(0)?, title: r.get(1)?, done: r.get::<_, i64>(2)? != 0 })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn add_todo(&self, title: &str) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Error::Invalid("title is empty".into()));
+        }
+        self.conn.execute("INSERT INTO todo (title) VALUES (?1)", [title])?;
+        Ok(())
+    }
+
+    pub fn set_todo_done(&self, id: i64, done: bool) -> Result<()> {
+        self.conn
+            .execute("UPDATE todo SET done = ?2 WHERE id = ?1", rusqlite::params![id, done])?;
+        Ok(())
+    }
+
+    pub fn delete_todo(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM todo WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Turns a todo item into a local task and removes it from the list.
+    pub fn promote_todo(&self, id: i64) -> Result<Task> {
+        let title: String =
+            self.conn.query_row("SELECT title FROM todo WHERE id = ?1", [id], |r| r.get(0))?;
+        let task = self.create_local_task(&title)?;
+        self.delete_todo(id)?;
+        Ok(task)
     }
 
     pub fn create_local_task(&self, title: &str) -> Result<Task> {

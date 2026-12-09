@@ -26,12 +26,14 @@ import { DurationInput, parseDuration } from "./Duration";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
+import { Todos } from "./Todos";
 import { CATEGORY_ORDER, categoryOf, useCurrent } from "./state";
 
-type Tab = "board" | "team" | "recap" | "settings";
+type Tab = "board" | "todos" | "team" | "recap" | "settings";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "board", label: "Board", icon: <KanbanSquare size={15} /> },
+  { id: "todos", label: "Todos", icon: <ListTodo size={15} /> },
   { id: "team", label: "Team", icon: <Users size={15} /> },
   { id: "recap", label: "Planning", icon: <CalendarDays size={15} /> },
   { id: "settings", label: "Settings", icon: <SettingsIcon size={15} /> },
@@ -48,6 +50,7 @@ export function Main() {
     <div className="main">
       <TitleBar tab={tab} setTab={setTab} />
       {tab === "board" && <Board newSignal={newSignal} />}
+      {tab === "todos" && <Todos onPromoted={() => setTab("board")} />}
       {tab === "team" && <Team />}
       {tab === "recap" && <Planning />}
       {tab === "settings" && <Settings />}
