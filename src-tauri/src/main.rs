@@ -283,6 +283,31 @@ fn list_tasks(state: State<AppState>) -> CmdResult<Vec<Task>> {
 }
 
 #[tauri::command]
+fn list_todos(state: State<AppState>) -> CmdResult<Vec<timetrack_core::db::Todo>> {
+    state.db.lock().map_err(e)?.list_todos().map_err(e)
+}
+
+#[tauri::command]
+fn add_todo(state: State<AppState>, title: String) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.add_todo(&title).map_err(e)
+}
+
+#[tauri::command]
+fn set_todo_done(state: State<AppState>, id: i64, done: bool) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_todo_done(id, done).map_err(e)
+}
+
+#[tauri::command]
+fn delete_todo(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.delete_todo(id).map_err(e)
+}
+
+#[tauri::command]
+fn promote_todo(state: State<AppState>, id: i64) -> CmdResult<Task> {
+    state.db.lock().map_err(e)?.promote_todo(id).map_err(e)
+}
+
+#[tauri::command]
 fn add_local_task(state: State<AppState>, title: String) -> CmdResult<Task> {
     state.db.lock().map_err(e)?.create_local_task(&title).map_err(e)
 }
@@ -703,6 +728,11 @@ fn main() {
             assign_item,
             list_tasks,
             add_local_task,
+            list_todos,
+            add_todo,
+            set_todo_done,
+            delete_todo,
+            promote_todo,
             archive_task,
             start_task,
             stop_timer,

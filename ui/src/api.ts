@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export interface Todo {
+  id: number;
+  title: string;
+  done: boolean;
+}
+
 export interface Task {
   id: number;
   source: "azure" | "local";
@@ -96,6 +102,11 @@ export const api = {
   },
   listTasks: () => invoke<Task[]>("list_tasks"),
   addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
+  listTodos: () => invoke<Todo[]>("list_todos"),
+  addTodo: (title: string) => invoke<void>("add_todo", { title }),
+  setTodoDone: (id: number, done: boolean) => invoke<void>("set_todo_done", { id, done }),
+  deleteTodo: (id: number) => invoke<void>("delete_todo", { id }),
+  promoteTodo: (id: number) => invoke<Task>("promote_todo", { id }),
   archiveTask: (id: number) => invoke<void>("archive_task", { id }),
   /** `date` is YYYY-MM-DD; the half-day only decides where the entry shows in the planning. */
   addTime: (id: number, minutes: number, date: string, slot: Slot) =>

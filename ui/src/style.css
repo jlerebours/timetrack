@@ -213,3 +213,8 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
 .note-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; font-size: 13px; }
 .note-row input[type=checkbox] { width: auto; margin: 0; }
 .note-row.done .grow { text-decoration: line-through; opacity: .55; }
+
+.todos { padding: 12px; max-width: 700px; }
+.todo-list { list-style: none; margin: 8px 0; padding: 0; }
+.todo-list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--border, #333); }
+.todo-list li.done .grow { text-decoration: line-through; opacity: 0.5; }
