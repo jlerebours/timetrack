@@ -35,48 +35,46 @@ export function Compact() {
   const win = getCurrentWindow();
   return (
     <div className="compact" data-tauri-drag-region>
-      <div className="compact-handle" title="Drag to move" data-tauri-drag-region>
-        <GripVertical size={16} data-tauri-drag-region />
-      </div>
-      <div className="compact-info" data-tauri-drag-region>
-        <div className="compact-row" data-tauri-drag-region>
-          <span className="compact-time" data-tauri-drag-region>
-            {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
-          </span>
-          <div className="compact-main" data-tauri-drag-region>
-            {cur?.task.context && (
-              <div className="compact-ctx" title={cur.task.context} data-tauri-drag-region>
-                {cur.task.context}
-              </div>
-            )}
-          <select
-            className="compact-select"
-            value={cur ? String(cur.task.id) : ""}
-            title={cur ? cur.task.title : "Pick a task to start"}
-            onChange={(e) => pick(e.target.value)}
-          >
-            <option value="">{cur ? cur.task.title : "Pick a task…"}</option>
-            {startable
-              .filter((t) => !cur || t.id !== cur.task.id)
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.context ? `${t.context} › ` : ""}
-                  {t.title}
-                </option>
-              ))}
-          </select>
-          </div>
+      <div className="compact-top" data-tauri-drag-region>
+        <div className="compact-handle" title="Drag to move" data-tauri-drag-region>
+          <GripVertical size={16} data-tauri-drag-region />
         </div>
-      </div>
-      {cur && (
-        <button className="icon stop" title="Stop" onClick={() => api.stopTimer()}>
-          <Square size={14} />
+        <span className="compact-time" data-tauri-drag-region>
+          {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
+        </span>
+        <span className="compact-spacer" data-tauri-drag-region />
+        {cur && (
+          <button className="icon stop" title="Stop" onClick={() => api.stopTimer()}>
+            <Square size={14} />
+          </button>
+        )}
+        {!cur && <Play size={14} className="compact-idle" />}
+        <button className="icon" title="Hide" onClick={() => win.hide()}>
+          <X size={14} />
         </button>
-      )}
-      {!cur && <Play size={14} className="compact-idle" />}
-      <button className="icon" title="Hide" onClick={() => win.hide()}>
-        <X size={14} />
-      </button>
+      </div>
+      <div className="compact-pick">
+        <div className="compact-shown">
+          {cur?.task.context && <div className="compact-ctx">{cur.task.context}</div>}
+          <div className="compact-title">{cur ? cur.task.title : "Pick a task…"}</div>
+        </div>
+        <select
+          className="compact-select"
+          value={cur ? String(cur.task.id) : ""}
+          title={cur ? cur.task.title : "Pick a task to start"}
+          onChange={(e) => pick(e.target.value)}
+        >
+          <option value="">{cur ? cur.task.title : "Pick a task…"}</option>
+          {startable
+            .filter((t) => !cur || t.id !== cur.task.id)
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.context ? `${t.context} › ` : ""}
+                {t.title}
+              </option>
+            ))}
+        </select>
+      </div>
       <div className="compact-grip" onMouseDown={() => win.startResizeDragging("SouthEast")} />
     </div>
   );
