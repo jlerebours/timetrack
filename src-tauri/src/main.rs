@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use timetrack_core::azure::{Client, TeamData};
@@ -500,6 +500,82 @@ fn toggle(app: &AppHandle, label: &str) {
     }
 }
 
+fn hms(secs: i64) -> String {
+    format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// Rebuilds the tray menu (status, stop, start list) and refreshes the label next to the icon.
+fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
+    let (cur, startable) = {
+        let state = app.state::<AppState>();
+        let Ok(db) = state.db.lock() else { return };
+        let cur = db.current(now()).ok().flatten();
+        let mut startable = Vec::new();
+        if let Ok(tasks) = db.list_tasks() {
+            for t in tasks {
+                if db.can_start(&t).unwrap_or(false) && cur.as_ref().map_or(true, |c| c.task.id != t.id) {
+                    startable.push(t);
+                }
+            }
+        }
+        (cur, startable)
+    };
+    let title = match &cur {
+        Some(c) => {
+            let name: String = c.task.title.chars().take(28).collect();
+            format!(" {} · {}", hms(c.elapsed_seconds), name)
+        }
+        None => String::new(),
+    };
+    let sig = format!(
+        "{:?}|{}",
+        cur.as_ref().map(|c| c.task.id),
+        startable.iter().map(|t| t.id.to_string()).collect::<Vec<_>>().join(",")
+    );
+    let rebuild = last_sig.as_deref() != Some(&sig);
+    if rebuild {
+        *last_sig = Some(sig);
+    }
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(tray) = app2.tray_by_id("main") else { return };
+        let _ = tray.set_title(Some(title));
+        if !rebuild {
+            return;
+        }
+        let build = || -> tauri::Result<Menu<tauri::Wry>> {
+            let menu = Menu::new(&app2)?;
+            let status = match &cur {
+                Some(c) => format!("▶ {}", c.task.title),
+                None => "No task running".to_string(),
+            };
+            menu.append(&MenuItem::with_id(&app2, "status", status, false, None::<&str>)?)?;
+            if cur.is_some() {
+                menu.append(&MenuItem::with_id(&app2, "stop", "Stop timer", true, None::<&str>)?)?;
+            }
+            if !startable.is_empty() {
+                let sub = Submenu::with_id(&app2, "start", "Start…", true)?;
+                for t in startable.iter().take(25) {
+                    let label = match &t.context {
+                        Some(ctx) if !ctx.is_empty() => format!("{} › {}", ctx, t.title),
+                        _ => t.title.clone(),
+                    };
+                    sub.append(&MenuItem::with_id(&app2, format!("start:{}", t.id), label, true, None::<&str>)?)?;
+                }
+                menu.append(&sub)?;
+            }
+            menu.append(&PredefinedMenuItem::separator(&app2)?)?;
+            menu.append(&MenuItem::with_id(&app2, "main", "Show Timetrack", true, None::<&str>)?)?;
+            menu.append(&MenuItem::with_id(&app2, "compact", "Toggle compact window", true, None::<&str>)?)?;
+            menu.append(&MenuItem::with_id(&app2, "quit", "Quit", true, None::<&str>)?)?;
+            Ok(menu)
+        };
+        if let Ok(menu) = build() {
+            let _ = tray.set_menu(Some(menu));
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -528,18 +604,41 @@ fn main() {
                 }
             }
 
-            let main_item = MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?;
-            let compact_item = MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&main_item, &compact_item, &quit_item])?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
+                    "stop" => {
+                        if let Ok(db) = app.state::<AppState>().db.lock() {
+                            let _ = db.stop_timer(now());
+                        }
+                    }
+                    id if id.starts_with("start:") => {
+                        if let Ok(task_id) = id[6..].parse::<i64>() {
+                            if let Ok(db) = app.state::<AppState>().db.lock() {
+                                let _ = db.start_timer(task_id, now());
+                            }
+                        }
+                    }
+                    "status" | "start" => {}
                     id => toggle(app, id),
                 })
                 .build(app)?;
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut sig = None;
+                let mut tick = 0u32;
+                loop {
+                    refresh_tray(&handle, &mut sig);
+                    tick += 1;
+                    // Force a menu rebuild now and then so the task list stays fresh.
+                    if tick % 30 == 0 {
+                        sig = None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
