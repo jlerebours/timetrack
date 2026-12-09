@@ -54,12 +54,17 @@ export function Compact() {
               .filter((t) => !cur || t.id !== cur.task.id)
               .map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.azure_id ? `#${t.azure_id} ` : ""}
+                  {t.context ? `${t.context} › ` : ""}
                   {t.title}
                 </option>
               ))}
           </select>
         </div>
+        {cur?.task.context && (
+          <div className="compact-ctx" title={cur.task.context} data-tauri-drag-region>
+            {cur.task.context}
+          </div>
+        )}
       </div>
       {cur && (
         <button className="icon stop" title="Stop" onClick={() => api.stopTimer()}>

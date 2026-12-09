@@ -24,6 +24,7 @@ tr.running { background: #25382a; }
 .compact-row { display: flex; align-items: center; gap: 8px; }
 .compact-select { flex: 1; min-width: 0; background: #222; color: inherit; border: 1px solid #444; border-radius: 6px; padding: 4px; font-size: 12px; color-scheme: dark; appearance: none; }
 .compact-select option { background: #222; color: #eee; }
+.compact-ctx { font-size: 10px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .compact-idle { opacity: .4; }
 .compact-grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: se-resize; background: linear-gradient(135deg, transparent 50%, #666 50%); }
 .compact-time { font-size: 15px; font-variant-numeric: tabular-nums; }
