@@ -35,7 +35,7 @@ start_opener() {
 }
 
 gui_args() {
-  GUI=(--device /dev/dri -e GDK_BACKEND=${TIMETRACK_BACKEND:-$([ -n "${DISPLAY:-}" ] && echo x11 || echo wayland,x11)} -e WEBKIT_DISABLE_DMABUF_RENDERER=1 -e LIBGL_ALWAYS_SOFTWARE=1 -e GSK_RENDERER=cairo -e XDG_RUNTIME_DIR=/tmp/xdg)
+  GUI=(--device /dev/dri -e GDK_BACKEND=${TIMETRACK_BACKEND:-$([ -n "${DISPLAY:-}" ] && echo x11 || echo wayland,x11)} -e WEBKIT_DISABLE_DMABUF_RENDERER=1 -e XDG_RUNTIME_DIR=/tmp/xdg)
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     GUI+=(-v "$RUNTIME_DIR/$WAYLAND_DISPLAY":/tmp/xdg/"$WAYLAND_DISPLAY" -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY")
   fi
