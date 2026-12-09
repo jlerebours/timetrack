@@ -540,6 +540,9 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
                 Some(c) => format!("▶ {}", c.task.title),
                 None => "No task running".to_string(),
             };
+            if let Some(ctx) = cur.as_ref().and_then(|c| c.task.context.as_ref()).filter(|c| !c.is_empty()) {
+                menu.append(&MenuItem::with_id(&app2, "status-ctx", ctx, false, None::<&str>)?)?;
+            }
             menu.append(&MenuItem::with_id(&app2, "status", status, false, None::<&str>)?)?;
             if cur.is_some() {
                 menu.append(&MenuItem::with_id(&app2, "stop", "Stop timer", true, None::<&str>)?)?;
@@ -619,7 +622,7 @@ fn main() {
                             }
                         }
                     }
-                    "status" | "start" => {}
+                    "status" | "status-ctx" | "start" => {}
                     id => toggle(app, id),
                 })
                 .build(app)?;
