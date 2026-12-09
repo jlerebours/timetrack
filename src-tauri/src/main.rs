@@ -10,6 +10,7 @@ use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 struct AppState {
     db: Mutex<Db>,
     ics_cache: Mutex<Option<(std::time::Instant, String)>>,
+    paused: Mutex<Option<i64>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -497,7 +498,7 @@ fn hms(secs: i64) -> String {
 
 /// Rebuilds the tray menu (status, stop, start list) and refreshes the label next to the icon.
 fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
-    let (cur, startable) = {
+    let (cur, startable, paused) = {
         let state = app.state::<AppState>();
         let Ok(db) = state.db.lock() else { return };
         let cur = db.current(now()).ok().flatten();
@@ -509,7 +510,14 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
                 }
             }
         }
-        (cur, startable)
+        let mut pg = state.paused.lock().unwrap();
+        if cur.is_some() {
+            *pg = None;
+        }
+        let paused = pg.and_then(|id| {
+            db.list_tasks().ok()?.into_iter().find(|t| t.id == id && db.can_start(t).unwrap_or(false))
+        });
+        (cur, startable, paused)
     };
     let title = match &cur {
         Some(c) => {
@@ -519,8 +527,9 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
         None => String::new(),
     };
     let sig = format!(
-        "{:?}|{}",
+        "{:?}|{:?}|{}",
         cur.as_ref().map(|c| c.task.id),
+        paused.as_ref().map(|t| t.id),
         startable.iter().map(|t| t.id.to_string()).collect::<Vec<_>>().join(",")
     );
     let rebuild = last_sig.as_deref() != Some(&sig);
@@ -545,7 +554,12 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
             }
             menu.append(&MenuItem::with_id(&app2, "status", status, false, None::<&str>)?)?;
             if cur.is_some() {
+                menu.append(&MenuItem::with_id(&app2, "pause", "Pause", true, None::<&str>)?)?;
                 menu.append(&MenuItem::with_id(&app2, "stop", "Stop timer", true, None::<&str>)?)?;
+            }
+            if let Some(t) = &paused {
+                let label = format!("▶ Resume: {}", t.title);
+                menu.append(&MenuItem::with_id(&app2, format!("start:{}", t.id), label, true, None::<&str>)?)?;
             }
             if !startable.is_empty() {
                 let sub = Submenu::with_id(&app2, "start", "Start…", true)?;
@@ -576,7 +590,7 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db = Db::open(&dir.join("timetrack.db"))?;
-            app.manage(AppState { db: Mutex::new(db), ics_cache: Mutex::new(None) });
+            app.manage(AppState { db: Mutex::new(db), ics_cache: Mutex::new(None), paused: Mutex::new(None) });
 
             // Keep the calendar cache warm so the day view never waits on the network.
             let bg = app.handle().clone();
@@ -610,6 +624,15 @@ fn main() {
                 .menu(&initial)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
+                    "pause" => {
+                    let st = app.state::<AppState>();
+                    if let Ok(db) = st.db.lock() {
+                        if let Ok(Some(c)) = db.current(now()) {
+                            *st.paused.lock().unwrap() = Some(c.task.id);
+                        }
+                        let _ = db.stop_timer(now());
+                    };
+                }
                     "stop" => {
                         if let Ok(db) = app.state::<AppState>().db.lock() {
                             let _ = db.stop_timer(now());
