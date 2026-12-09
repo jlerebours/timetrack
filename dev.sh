@@ -11,6 +11,7 @@ ARGS=(
   --rm -i $([ -t 0 ] && echo -t || true) --network=host --security-opt label=disable
   -v "$PWD":/work
   -v /etc/localtime:/etc/localtime:ro
+  -v "$PWD/container/entrypoint.sh":/usr/local/bin/entrypoint.sh:ro
   -v timetrack-target:/cache/target
   -v timetrack-node-modules:/work/node_modules
   -v timetrack-cargo:/usr/local/cargo/registry
@@ -42,6 +43,11 @@ gui_args() {
   if [ -n "${DISPLAY:-}" ]; then
     GUI+=(-v /tmp/.X11-unix:/tmp/.X11-unix -e DISPLAY="$DISPLAY")
     [ -n "${XAUTHORITY:-}" ] && GUI+=(-v "$XAUTHORITY":/tmp/.Xauthority:ro -e XAUTHORITY=/tmp/.Xauthority)
+  fi
+  # Host session bus: needed for the tray icon (StatusNotifier). Secrets then live in the host keyring.
+  # Set TIMETRACK_HOST_BUS=0 to use the container's private bus and keyring instead.
+  if [ "${TIMETRACK_HOST_BUS:-1}" = 1 ] && [ -S "$RUNTIME_DIR/bus" ]; then
+    GUI+=(-v "$RUNTIME_DIR/bus":/tmp/xdg/bus -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/xdg/bus -e HOST_DBUS=1)
   fi
   start_opener
 }
