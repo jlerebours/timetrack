@@ -566,8 +566,12 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
                 let label = format!("▶ Resume: {}", t.title);
                 menu.append(&MenuItem::with_id(&app2, format!("start:{}", t.id), label, true, None::<&str>)?)?;
             }
-            if !startable.is_empty() {
+            {
                 let sub = Submenu::with_id(&app2, "start", "Start…", true)?;
+                sub.append(&MenuItem::with_id(&app2, "new", "＋ New local task…", true, None::<&str>)?)?;
+                if !startable.is_empty() {
+                    sub.append(&PredefinedMenuItem::separator(&app2)?)?;
+                }
                 for t in startable.iter().take(25) {
                     let label = match &t.context {
                         Some(ctx) if !ctx.is_empty() => format!("{} › {}", ctx, t.title),
@@ -577,7 +581,6 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
                 }
                 menu.append(&sub)?;
             }
-            menu.append(&MenuItem::with_id(&app2, "new", "New local task…", true, None::<&str>)?)?;
             menu.append(&PredefinedMenuItem::separator(&app2)?)?;
             menu.append(&MenuItem::with_id(&app2, "main", "Show Timetrack", true, None::<&str>)?)?;
             menu.append(&MenuItem::with_id(&app2, "quit", "Quit", true, None::<&str>)?)?;
