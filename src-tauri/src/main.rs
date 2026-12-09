@@ -604,8 +604,18 @@ fn main() {
                 }
             }
 
+            // AppIndicator hides tray icons that have no menu, so start with a static one.
+            let initial = Menu::with_items(
+                app,
+                &[
+                    &MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+                ],
+            )?;
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
+                .menu(&initial)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
                     "stop" => {
