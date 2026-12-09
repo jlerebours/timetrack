@@ -104,8 +104,6 @@ const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) =>
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const w = getCurrentWindow();
   const cur = useCurrent();
-  return () => window.removeEventListener("mousedown", raise);
-  }, [w]);
   return (
     <header className="titlebar" data-tauri-drag-region>
       <span className="brand" data-tauri-drag-region>
