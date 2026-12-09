@@ -304,7 +304,10 @@ impl Db {
 
     /// Stops the running entry (if any) and starts a new one on `task_id`.
     pub fn start_timer(&self, task_id: i64, now: i64) -> Result<()> {
-        self.get_task(task_id)?;
+        let task = self.get_task(task_id)?;
+        if task.source == "local" && task.state.as_deref() != Some("Doing") {
+            self.set_state(task_id, "Doing")?;
+        }
         self.stop_timer(now)?;
         self.conn.execute(
             "INSERT INTO time_entry (task_id, started_at) VALUES (?1, ?2)",
