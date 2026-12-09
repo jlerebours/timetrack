@@ -104,13 +104,7 @@ const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) =>
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const w = getCurrentWindow();
   const cur = useCurrent();
-  // Under X11 an undecorated window can stay behind others on click; raise it explicitly.
-  useEffect(() => {
-    const raise = () => {
-      w.setFocus().catch(() => {});
-    };
-    window.addEventListener("mousedown", raise);
-    return () => window.removeEventListener("mousedown", raise);
+  return () => window.removeEventListener("mousedown", raise);
   }, [w]);
   return (
     <header className="titlebar" data-tauri-drag-region>
