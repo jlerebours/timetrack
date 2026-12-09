@@ -4,7 +4,7 @@ Tauri desktop app to track time on Azure DevOps work items and local tasks.
 
 - Sync work items assigned to you (WIQL), start/stop a timer (one at a time)
 - Quick-add local-only tasks
-- Always-on-top compact window (current task + elapsed), system tray menu
+- System tray: running timer next to the icon, start/stop from the menu
 - Daily recap
 - Manual "Push": adds unpushed time (hours) to `Microsoft.VSTS.Scheduling.CompletedWork`
 - Data in SQLite (app data dir); the PAT is stored in the OS keyring
@@ -22,7 +22,7 @@ Tauri desktop app to track time on Azure DevOps work items and local tasks.
 Cargo target, node_modules, keyring and app data live in named podman volumes.
 The PAT is stored in a gnome-keyring inside the container (persisted in a volume).
 In Settings, enter organization, project and a PAT with *Work Items: Read & write*.
-The system tray icon may not show inside the container; the compact window can be toggled from the main window's session.
+The tray icon needs the host session bus (mounted by `dev.sh`) and, on GNOME, the AppIndicator extension.
 
 ## Tests
 
@@ -32,4 +32,4 @@ The system tray icon may not show inside the container; the compact window can b
 
 - `crates/core`: SQLite storage + Azure DevOps client (no Tauri dependency)
 - `src-tauri`: Tauri shell (commands, tray, keyring)
-- `ui`: React frontend (`?view=compact` is the compact window)
+- `ui`: React frontend

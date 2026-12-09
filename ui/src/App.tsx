@@ -8,7 +8,6 @@ import {
   KanbanSquare,
   ListTodo,
   Minus,
-  PictureInPicture2,
   Play,
   Plus,
   RefreshCw,
@@ -21,12 +20,11 @@ import {
   X,
 } from "lucide-react";
 import { api, currentSlot, fmt, Slot, StateDef, Task, todayStr } from "./api";
-import { useCurrent } from "./Compact";
 import { DurationInput, parseDuration } from "./Duration";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
 import { Team } from "./Team";
-import { CATEGORY_ORDER, categoryOf } from "./state";
+import { CATEGORY_ORDER, categoryOf, useCurrent } from "./state";
 
 type Tab = "board" | "team" | "recap" | "settings";
 
@@ -122,9 +120,6 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <span className="dot" /> {fmt(cur.elapsed_seconds)}
         </span>
       )}
-      <button className="icon" title="Show/hide the compact timer" onClick={() => api.toggleWindow("compact")}>
-        <PictureInPicture2 size={15} />
-      </button>
       <button className="icon" title="Minimize" onClick={() => w.minimize()}>
         <Minus size={15} />
       </button>
