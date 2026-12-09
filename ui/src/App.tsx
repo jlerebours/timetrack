@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -38,10 +39,15 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
 
 export function Main() {
   const [tab, setTab] = useState<Tab>("board");
+  const [newSignal, setNewSignal] = useState(0);
+  useEffect(() => {
+    const un = listen("new-task", () => (setTab("board"), setNewSignal((n) => n + 1)));
+    return () => void un.then((f) => f());
+  }, []);
   return (
     <div className="main">
       <TitleBar tab={tab} setTab={setTab} />
-      {tab === "board" && <Board />}
+      {tab === "board" && <Board newSignal={newSignal} />}
       {tab === "team" && <Team />}
       {tab === "recap" && <Planning />}
       {tab === "settings" && <Settings />}
@@ -134,7 +140,15 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   );
 }
 
-function Board() {
+function Board({ newSignal }: { newSignal: number }) {
+  const addRef = useRef<HTMLInputElement>(null);
+  const [startNew, setStartNew] = useState(false);
+  useEffect(() => {
+    if (newSignal > 0) {
+      setStartNew(true);
+      addRef.current?.focus();
+    }
+  }, [newSignal]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState("");
@@ -227,16 +241,22 @@ function Board() {
         onSubmit={(ev) => {
           ev.preventDefault();
           if (!title.trim()) return;
-          run(() => api.addLocalTask(title));
+          const start = startNew;
+          run(async () => {
+            const t = await api.addLocalTask(title);
+            if (start) await api.startTask(t.id);
+          });
+          setStartNew(false);
           setTitle("");
         }}
       >
         <div className="addbox">
           <StickyNote size={15} />
           <input
+            ref={addRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add a local task, or search Azure to assign…"
+            placeholder={startNew ? "New local task to start now…" : "Add a local task, or search Azure to assign…"}
           />
           <button type="submit" className="primary" title="Add local task">
             <Plus size={15} /> Add

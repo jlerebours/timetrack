@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use timetrack_core::azure::{Client, TeamData};
 use timetrack_core::db::{Current, Db, Recap, StateDef, Task};
 
@@ -577,6 +577,7 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
                 }
                 menu.append(&sub)?;
             }
+            menu.append(&MenuItem::with_id(&app2, "new", "New local task…", true, None::<&str>)?)?;
             menu.append(&PredefinedMenuItem::separator(&app2)?)?;
             menu.append(&MenuItem::with_id(&app2, "main", "Show Timetrack", true, None::<&str>)?)?;
             menu.append(&MenuItem::with_id(&app2, "quit", "Quit", true, None::<&str>)?)?;
@@ -629,6 +630,10 @@ fn main() {
                 .menu(&initial)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
+                    "new" => {
+                        toggle(app, "main");
+                        let _ = app.emit("new-task", ());
+                    }
                     "pause" => {
                     let st = app.state::<AppState>();
                     if let Ok(db) = st.db.lock() {
