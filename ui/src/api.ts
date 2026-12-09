@@ -110,6 +110,7 @@ export const api = {
   deletePlan: (id: number) => invoke<void>("delete_plan", { id }),
   startTask: (id: number) => invoke<void>("start_task", { id }),
   stopTimer: () => invoke<void>("stop_timer"),
+  stopTimerAt: (end: number) => invoke<void>("stop_timer_at", { end }),
   current: () => invoke<Current | null>("current"),
   dayEntries: (from: number, to: number) => invoke<DayEntry[]>("day_entries", { from, to }),
   recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),

@@ -315,6 +315,11 @@ fn add_time(state: State<AppState>, id: i64, minutes: i64, start: i64) -> CmdRes
 }
 
 #[tauri::command]
+fn stop_timer_at(state: State<AppState>, end: i64) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.stop_timer_at(end, now()).map_err(e)
+}
+
+#[tauri::command]
 fn stop_timer(state: State<AppState>) -> CmdResult<()> {
     state.db.lock().map_err(e)?.stop_timer(now()).map_err(e)
 }
@@ -693,6 +698,7 @@ fn main() {
             archive_task,
             start_task,
             stop_timer,
+            stop_timer_at,
             current,
             recap,
             day_entries,

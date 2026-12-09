@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CalendarDays,
   Check,
+  Clock,
   ExternalLink,
   KanbanSquare,
   ListTodo,
@@ -147,6 +148,7 @@ function Board() {
   const [planDate, setPlanDate] = useState(todayStr());
   const [logDate, setLogDate] = useState(todayStr());
   const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
+  const [stopAt, setStopAt] = useState<string | null>(null);
   const [pushAsk, setPushAsk] = useState<number | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
   const cur = useCurrent();
@@ -332,9 +334,37 @@ function Board() {
                         {fmt(t.total_seconds + (running ? cur!.elapsed_seconds : 0))}
                       </span>
                       {running ? (
-                        <button className="icon stop" title="Stop timer" onClick={() => run(api.stopTimer)}>
-                          <Square size={12} />
-                        </button>
+                        <>
+                          <button className="icon stop" title="Stop timer" onClick={() => run(api.stopTimer)}>
+                            <Square size={12} />
+                          </button>
+                          {stopAt === null ? (
+                            <button
+                              className="icon"
+                              title="Stop at a past time (forgot to stop)"
+                              onClick={() => setStopAt(new Date().toTimeString().slice(0, 5))}
+                            >
+                              <Clock size={12} />
+                            </button>
+                          ) : (
+                            <>
+                              <input type="time" value={stopAt} onChange={(e) => setStopAt(e.target.value)} />
+                              <button
+                                className="icon go"
+                                title="Stop at this time"
+                                onClick={() => {
+                                  const [h, m] = stopAt.split(":").map(Number);
+                                  const d = new Date();
+                                  d.setHours(h, m, 0, 0);
+                                  setStopAt(null);
+                                  run(() => api.stopTimerAt(Math.floor(d.getTime() / 1000)));
+                                }}
+                              >
+                                <Check size={12} />
+                              </button>
+                            </>
+                          )}
+                        </>
                       ) : (
                         (t.source === "local" || cat === "InProgress") && (
                           <button className="icon go" title="Start timer" onClick={() => run(() => api.startTask(t.id))}>
