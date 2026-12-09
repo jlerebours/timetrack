@@ -447,11 +447,6 @@ async fn move_task(app: AppHandle, id: i64, new_state: String) -> CmdResult<()> 
     db.set_state(id, &new_state).map_err(e)
 }
 
-#[tauri::command]
-fn toggle_window(app: AppHandle, label: String) {
-    toggle(&app, &label);
-}
-
 /// Pushes finished-but-unpushed time of an Azure task to CompletedWork (hours, 2 decimals).
 #[tauri::command]
 async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
@@ -491,12 +486,8 @@ async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
 
 fn toggle(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
-        if w.is_visible().unwrap_or(false) && label == "compact" {
-            let _ = w.hide();
-        } else {
-            let _ = w.show();
-            let _ = w.set_focus();
-        }
+        let _ = w.show();
+        let _ = w.set_focus();
     }
 }
 
@@ -566,7 +557,6 @@ fn refresh_tray(app: &AppHandle, last_sig: &mut Option<String>) {
             }
             menu.append(&PredefinedMenuItem::separator(&app2)?)?;
             menu.append(&MenuItem::with_id(&app2, "main", "Show Timetrack", true, None::<&str>)?)?;
-            menu.append(&MenuItem::with_id(&app2, "compact", "Toggle compact window", true, None::<&str>)?)?;
             menu.append(&MenuItem::with_id(&app2, "quit", "Quit", true, None::<&str>)?)?;
             Ok(menu)
         };
@@ -609,7 +599,6 @@ fn main() {
                 app,
                 &[
                     &MenuItem::with_id(app, "main", "Show Timetrack", true, None::<&str>)?,
-                    &MenuItem::with_id(app, "compact", "Toggle compact window", true, None::<&str>)?,
                     &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
                 ],
             )?;
@@ -692,7 +681,6 @@ fn main() {
             get_note,
             set_note,
             move_task,
-            toggle_window,
             add_time,
             push_time
         ])

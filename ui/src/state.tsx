@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, StateDef, Task } from "./api";
+import { api, Current, StateDef, Task } from "./api";
 
 const LOCAL_CATEGORY: Record<string, string> = {
   "To Do": "Proposed",
@@ -27,4 +27,15 @@ export function categoryOf(t: Task, defs: StateDef[]): string | undefined {
 export function StateBadge({ task, defs }: { task: Task; defs: StateDef[] }) {
   const cat = categoryOf(task, defs) ?? "Unknown";
   return <span className={`state cat-${cat}`}>{task.state ?? "?"}</span>;
+}
+
+export function useCurrent(): Current | null {
+  const [cur, setCur] = useState<Current | null>(null);
+  useEffect(() => {
+    const tick = () => api.current().then(setCur).catch(() => {});
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+  return cur;
 }

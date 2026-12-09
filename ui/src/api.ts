@@ -116,7 +116,6 @@ export const api = {
   syncAzure: () => invoke<number>("sync_azure"),
   boardStates: () => invoke<StateDef[]>("board_states"),
   moveTask: (id: number, newState: string) => invoke<void>("move_task", { id, newState }),
-  toggleWindow: (label: string) => invoke<void>("toggle_window", { label }),
   pushTime: (id: number) => invoke<number>("push_time", { id }),
 };
 
