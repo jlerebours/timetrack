@@ -68,5 +68,21 @@ case "${1:-dev}" in
     podman run "${ARGS[@]}" -v "$PWD/out":/out "$IMAGE" \
       bash -c 'npm install && npm run tauri build && cp -r /cache/target/release/bundle /out/ && cp /cache/target/release/timetrack /out/' ;;
   shell) gui_args; podman run "${ARGS[@]}" "${GUI[@]}" "$IMAGE" bash ;;
-  *) echo "usage: $0 [image|test|dev|build|shell]"; exit 1 ;;
+  desktop)
+    # Per-user launcher so GNOME shows the app name and icon in the dock (window app id is "timetrack").
+    mkdir -p ~/.local/share/applications ~/.local/share/icons
+    cp src-tauri/icons/128x128.png ~/.local/share/icons/timetrack.png
+    cat > ~/.local/share/applications/timetrack.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Timetrack
+Comment=Time tracking for Azure DevOps tickets
+Exec=$PWD/dev.sh dev
+Icon=$HOME/.local/share/icons/timetrack.png
+Terminal=false
+Categories=Office;
+StartupWMClass=timetrack
+EOF
+    echo "Installed ~/.local/share/applications/timetrack.desktop" ;;
+  *) echo "usage: $0 [image|test|dev|build|shell|desktop]"; exit 1 ;;
 esac
