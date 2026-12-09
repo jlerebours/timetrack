@@ -35,10 +35,11 @@ export function Compact() {
   const win = getCurrentWindow();
   return (
     <div className="compact" data-tauri-drag-region>
-      <div className="compact-top" data-tauri-drag-region>
-        <div className="compact-handle" title="Drag to move" data-tauri-drag-region>
+      <div className="compact-handle" title="Drag to move" data-tauri-drag-region>
           <GripVertical size={16} data-tauri-drag-region />
-        </div>
+      </div>
+      <div className="compact-col" data-tauri-drag-region>
+      <div className="compact-top" data-tauri-drag-region>
         <span className="compact-time" data-tauri-drag-region>
           {cur ? fmt(cur.elapsed_seconds) : "--:--:--"}
         </span>
@@ -74,6 +75,7 @@ export function Compact() {
               </option>
             ))}
         </select>
+      </div>
       </div>
       <div className="compact-grip" onMouseDown={() => win.startResizeDragging("SouthEast")} />
     </div>
