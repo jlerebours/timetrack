@@ -313,10 +313,6 @@ export function Planning() {
                       {taskLabel(e.task)}
                     </span>
                         <DurationInput value={editMin} onChange={setEditMin} />
-                        <select value={editSlot} onChange={(ev) => setEditSlot(ev.target.value as Slot)}>
-                          <option value="AM">AM</option>
-                          <option value="PM">PM</option>
-                        </select>
                         <button type="submit" className="icon" title="Save">
                           <Check size={14} />
                         </button>
