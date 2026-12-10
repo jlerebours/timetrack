@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub const COMPLETED_WORK: &str = "Microsoft.VSTS.Scheduling.CompletedWork";
+pub const ORIGINAL_ESTIMATE: &str = "Microsoft.VSTS.Scheduling.OriginalEstimate";
 const API: &str = "api-version=7.1";
 const FORWARD: &str = "System.LinkTypes.Hierarchy-Forward";
 const MAX_DEPTH: usize = 6;
@@ -467,7 +468,13 @@ impl Client {
     }
 
     /// Adds `delta_hours` to CompletedWork of the work item.
-    pub fn push_completed_work(&self, work_item_id: i64, delta_hours: f64) -> Result<()> {
+    /// Fails with `ORIGINAL_ESTIMATE_REQUIRED` when the item has no Original Estimate and none is given.
+    pub fn push_completed_work(
+        &self,
+        work_item_id: i64,
+        delta_hours: f64,
+        original_estimate: Option<f64>,
+    ) -> Result<()> {
         let item = self.get(&format!(
             "{}/_apis/wit/workitems/{}?{API}",
             self.base(),
@@ -477,7 +484,15 @@ impl Client {
             .as_i64()
             .ok_or_else(|| Error::Azure("missing rev".into()))?;
         let current = item["fields"][COMPLETED_WORK].as_f64().unwrap_or(0.0);
-        self.patch(work_item_id, push_patch(rev, current, delta_hours))
+        let mut body = push_patch(rev, current, delta_hours);
+        if item["fields"][ORIGINAL_ESTIMATE].is_null() {
+            let est = original_estimate
+                .ok_or_else(|| Error::Azure("ORIGINAL_ESTIMATE_REQUIRED".into()))?;
+            body.as_array_mut().unwrap().push(
+                json!({"op": "add", "path": format!("/fields/{ORIGINAL_ESTIMATE}"), "value": est}),
+            );
+        }
+        self.patch(work_item_id, body)
     }
 }
 

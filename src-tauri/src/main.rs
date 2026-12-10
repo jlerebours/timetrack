@@ -483,7 +483,7 @@ async fn move_task(app: AppHandle, id: i64, new_state: String) -> CmdResult<()> 
 
 /// Pushes finished-but-unpushed time of an Azure task to CompletedWork (hours, 2 decimals).
 #[tauri::command]
-async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
+async fn push_time(app: AppHandle, id: i64, original_estimate: Option<f64>) -> CmdResult<f64> {
     let (client, task) = {
         let state = app.state::<AppState>();
         let db = state.db.lock().map_err(e)?;
@@ -506,7 +506,9 @@ async fn push_time(app: AppHandle, id: i64) -> CmdResult<f64> {
     if hours <= 0.0 {
         return Err("Less than 36 seconds to push".into());
     }
-    tauri::async_runtime::spawn_blocking(move || client.push_completed_work(azure_id, hours))
+    tauri::async_runtime::spawn_blocking(move || {
+        client.push_completed_work(azure_id, hours, original_estimate)
+    })
         .await
         .map_err(e)?
         .map_err(e)?;

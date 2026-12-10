@@ -167,6 +167,7 @@ function Board({ newSignal }: { newSignal: number }) {
   const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
   const [stopAt, setStopAt] = useState<string | null>(null);
   const [pushAsk, setPushAsk] = useState<number | null>(null);
+  const [estAsk, setEstAsk] = useState<{ id: number; value: string } | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
   const cur = useCurrent();
 
@@ -205,6 +206,22 @@ function Board({ newSignal }: { newSignal: number }) {
       setMsg(ok ? ok(r) : "");
     } catch (e) {
       setMsg(String(e));
+    }
+    await refresh();
+    setBusy(false);
+  };
+
+  // Azure may require an Original Estimate before time can be logged; ask for it when missing.
+  const pushTask = async (t: Task, estimate?: number) => {
+    setBusy(true);
+    try {
+      const h = await api.pushTime(t.id, estimate);
+      setMsg(`Pushed ${h}h to #${t.azure_id}`);
+    } catch (err) {
+      if (String(err).includes("ORIGINAL_ESTIMATE_REQUIRED")) {
+        setMsg("");
+        setEstAsk({ id: t.id, value: "" });
+      } else setMsg(String(err));
     }
     await refresh();
     setBusy(false);
@@ -413,9 +430,7 @@ function Board({ newSignal }: { newSignal: number }) {
                               ? "Time cannot be pushed while the ticket is still new"
                               : "Add unpushed time to CompletedWork"
                           }
-                          onClick={() =>
-                            run(() => api.pushTime(t.id), (h) => `Pushed ${h}h to #${t.azure_id}`)
-                          }
+                          onClick={() => pushTask(t)}
                         >
                           <Upload size={12} /> Push {unpushed >= 36 ? fmt(unpushed) : ""}
                         </button>
@@ -512,12 +527,50 @@ function Board({ newSignal }: { newSignal: number }) {
                 <button
                   className="primary"
                   autoFocus
-                  onClick={() => (setPushAsk(null), run(() => api.pushTime(t.id), (h) => `Pushed ${h}h to #${t.azure_id}`))}
+                  onClick={() => (setPushAsk(null), pushTask(t))}
                 >
                   Push
                 </button>
               </div>
             </div>
+          </div>
+        );
+      })()}
+      {estAsk && (() => {
+        const t = tasks.find((x) => x.id === estAsk.id);
+        if (!t) return null;
+        const est = parseFloat(estAsk.value.replace(",", "."));
+        const ok = est > 0;
+        return (
+          <div className="overlay" onMouseDown={() => setEstAsk(null)}>
+            <form
+              className="dialog"
+              onMouseDown={(ev) => ev.stopPropagation()}
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                if (!ok) return;
+                setEstAsk(null);
+                pushTask(t, est);
+              }}
+            >
+              <h4>Original Estimate required</h4>
+              <small className="muted">
+                #{t.azure_id} {t.title}
+              </small>
+              <p>Azure requires an Original Estimate on this ticket. Hours:</p>
+              <input
+                autoFocus
+                type="number"
+                min="0"
+                step="0.25"
+                value={estAsk.value}
+                onChange={(ev) => setEstAsk({ ...estAsk, value: ev.target.value })}
+              />
+              <div className="row actions">
+                <button type="button" onClick={() => setEstAsk(null)}>Cancel</button>
+                <button className="primary" disabled={!ok}>Set &amp; push</button>
+              </div>
+            </form>
           </div>
         );
       })()}
