@@ -275,7 +275,18 @@ export function Planning() {
                   </button>
                 </h4>
                 {adding === sl.id && !picked && (
-                  <Picker tasks={tasks} onPick={(t) => t && setPicked(t)} onCancel={closePicker} />
+                  <Picker
+                    tasks={tasks}
+                    allowNew
+                    onPick={async (t, title) => {
+                      try {
+                        setPicked(t ?? (await api.addLocalTask(title)));
+                      } catch (e) {
+                        setErr(String(e));
+                      }
+                    }}
+                    onCancel={closePicker}
+                  />
                 )}
                 {adding === sl.id && picked && (
                   <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
