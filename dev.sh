@@ -45,9 +45,11 @@ gui_args() {
     [ -n "${XAUTHORITY:-}" ] && GUI+=(-v "$XAUTHORITY":/tmp/.Xauthority:ro -e XAUTHORITY=/tmp/.Xauthority)
   fi
   # Host session bus: needed for the tray icon (StatusNotifier). Secrets then live in the host keyring.
+  # The bus checks the uid claimed during auth against the peer uid; in the rootless container root is
+  # seen as the host user, so the app runs in a nested user namespace where its uid equals the host uid.
   # Set TIMETRACK_HOST_BUS=0 to use the container's private bus and keyring instead.
   if [ "${TIMETRACK_HOST_BUS:-1}" = 1 ] && [ -S "$RUNTIME_DIR/bus" ]; then
-    GUI+=(-v "$RUNTIME_DIR/bus":/tmp/xdg/bus -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/xdg/bus -e HOST_DBUS=1)
+    GUI+=(-v "$RUNTIME_DIR/bus":/tmp/xdg/bus -e DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/xdg/bus -e HOST_DBUS=1 -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)")
   fi
   # The tray icon is handed to the host shell as a file path under $XDG_RUNTIME_DIR/tray-icon (/tmp/xdg in
   # the container), so the same path must exist on the host.
@@ -61,7 +63,12 @@ case "${1:-dev}" in
   test)  podman run "${ARGS[@]}" "$IMAGE" cargo test -p timetrack-core ;;
   dev)
     gui_args
-    podman run "${ARGS[@]}" "${GUI[@]}" "$IMAGE" bash -c 'npm install && npm run tauri dev' ;;
+    podman run "${ARGS[@]}" "${GUI[@]}" "$IMAGE" bash -c '
+      npm install
+      if [ -n "${HOST_DBUS:-}" ]; then
+        exec unshare --user --map-user="$HOST_UID" --map-group="$HOST_GID" npm run tauri dev
+      fi
+      exec npm run tauri dev' ;;
   build)
     # Bundles land in the named volume; copy them to ./out
     mkdir -p out
