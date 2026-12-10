@@ -333,8 +333,11 @@ fn start_task(state: State<AppState>, id: i64) -> CmdResult<()> {
 fn add_time(state: State<AppState>, id: i64, minutes: i64, start: i64) -> CmdResult<()> {
     let db = state.db.lock().map_err(e)?;
     let task = db.get_task(id).map_err(e)?;
-    if !db.can_log(&task).map_err(e)? {
-        return Err("Time cannot be logged on a ticket that is still new".into());
+    if task.source == "local" && task.state.as_deref() != Some("Doing") {
+        db.set_state(id, "Doing").map_err(e)?;
+    }
+    let task = db.get_task(id).map_err(e)?;
+    if !db.can_log(&task).map_err(e)? {             return Err("Time cannot be logged on a ticket that is still new".into());
     }
     db.add_manual_time(id, minutes * 60, start).map_err(e)
 }
