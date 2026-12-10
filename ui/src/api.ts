@@ -127,7 +127,8 @@ export const api = {
   recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),
   syncAzure: () => invoke<number>("sync_azure"),
   boardStates: () => invoke<StateDef[]>("board_states"),
-  moveTask: (id: number, newState: string) => invoke<void>("move_task", { id, newState }),
+  moveTask: (id: number, newState: string, originalEstimate?: number) =>
+    invoke<void>("move_task", { id, newState, originalEstimate: originalEstimate ?? null }),
   pushTime: (id: number, originalEstimate?: number) =>
     invoke<number>("push_time", { id, originalEstimate: originalEstimate ?? null }),
 };
