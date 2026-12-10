@@ -167,7 +167,7 @@ function Board({ newSignal }: { newSignal: number }) {
   const [logSlot, setLogSlot] = useState<Slot>(currentSlot());
   const [stopAt, setStopAt] = useState<string | null>(null);
   const [pushAsk, setPushAsk] = useState<number | null>(null);
-  const [estAsk, setEstAsk] = useState<{ id: number; value: string } | null>(null);
+  const [estAsk, setEstAsk] = useState<{ id: number; value: string; moveTo?: string } | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
   const cur = useCurrent();
 
@@ -237,21 +237,27 @@ function Board({ newSignal }: { newSignal: number }) {
   }, []);
 
   const category = (t: Task) => categoryOf(t, defs);
-  const move = (id: number, state: string) => {
+  const move = async (id: number, state: string, estimate?: number) => {
     const t = tasks.find((x) => x.id === id);
     if (!t || t.state === state) return;
     const leaving = t.source === "azure" && category(t) === "InProgress";
     const target = defs.find((d) => d.item_type === t.item_type && d.name === state)?.category;
-    run(
-      async () => {
-        await api.moveTask(id, state);
-        // Leaving "in progress": offer to push the tracked time so it doesn't stay behind.
-        if (leaving && target && target !== "InProgress" && target !== "Proposed" && t.total_seconds - t.pushed_seconds >= 36) {
-          setPushAsk(t.id);
-        }
-      },
-      () => `Moved ${t.source === "azure" ? `#${t.azure_id}` : "task"} to ${state}`,
-    );
+    setBusy(true);
+    try {
+      await api.moveTask(id, state, estimate);
+      setMsg(`Moved ${t.source === "azure" ? `#${t.azure_id}` : "task"} to ${state}`);
+      // Leaving "in progress": offer to push the tracked time so it doesn't stay behind.
+      if (leaving && target && target !== "InProgress" && target !== "Proposed" && t.total_seconds - t.pushed_seconds >= 36) {
+        setPushAsk(t.id);
+      }
+    } catch (err) {
+      if (String(err).includes("ORIGINAL_ESTIMATE_REQUIRED")) {
+        setMsg("");
+        setEstAsk({ id, value: "", moveTo: state });
+      } else setMsg(String(err));
+    }
+    await refresh();
+    setBusy(false);
   };
 
   return (
@@ -550,7 +556,8 @@ function Board({ newSignal }: { newSignal: number }) {
                 ev.preventDefault();
                 if (!ok) return;
                 setEstAsk(null);
-                pushTask(t, est);
+                if (estAsk.moveTo) move(t.id, estAsk.moveTo, est);
+                else pushTask(t, est);
               }}
             >
               <h4>Original Estimate required</h4>
@@ -568,7 +575,7 @@ function Board({ newSignal }: { newSignal: number }) {
               />
               <div className="row actions">
                 <button type="button" onClick={() => setEstAsk(null)}>Cancel</button>
-                <button className="primary" disabled={!ok}>Set &amp; push</button>
+                <button className="primary" disabled={!ok}>                {estAsk.moveTo ? "Set & move" : "Set & push"}</button>
               </div>
             </form>
           </div>

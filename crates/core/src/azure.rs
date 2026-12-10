@@ -463,8 +463,25 @@ impl Client {
         Ok(())
     }
 
-    pub fn update_state(&self, work_item_id: i64, state: &str) -> Result<()> {
-        self.patch(work_item_id, state_patch(state))
+    /// Fails with `ORIGINAL_ESTIMATE_REQUIRED` when the item has no Original Estimate and none is given.
+    pub fn update_state(
+        &self,
+        work_item_id: i64,
+        state: &str,
+        original_estimate: Option<f64>,
+    ) -> Result<()> {
+        let mut body = state_patch(state);
+        if let Some(est) = original_estimate {
+            body.as_array_mut().unwrap().push(
+                json!({"op": "add", "path": format!("/fields/{ORIGINAL_ESTIMATE}"), "value": est}),
+            );
+        }
+        match self.patch(work_item_id, body) {
+            Err(Error::Azure(m)) if m.contains("OriginalEstimate") && original_estimate.is_none() => {
+                Err(Error::Azure("ORIGINAL_ESTIMATE_REQUIRED".into()))
+            }
+            r => r,
+        }
     }
 
     /// Adds `delta_hours` to CompletedWork of the work item.
