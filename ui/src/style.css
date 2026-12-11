@@ -229,6 +229,17 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
   .titlebar { flex-wrap: wrap; }
   .tabs button { padding: 6px 10px; }
   .tab-label { display: none; }
+  .team-table, .team-table tbody { display: block; }
+  .team-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 4px; border-bottom: 1px solid #ffffff1a; }
+  .team-table td { display: block; padding: 0; border: 0; }
+  .team-table td:nth-child(2) { order: 1; flex: 1 1 100%; }
+  .team-table td:nth-child(1) { order: 0; }
+  .team-table td:nth-child(3) { order: 0; }
+  .team-table td:nth-child(4) { order: 0; font-size: 12px; flex: 1; min-width: 0; }
+  .team-table td.assign { order: 2; flex: 1 1 100%; display: flex; gap: 6px; flex-wrap: wrap; white-space: normal; }
+  .team-table .assign input { flex: 1; width: auto; min-width: 0; }
+  .team-filters { flex-wrap: wrap; }
+  .toolbar { flex-wrap: wrap; }
   .recap-body { flex-direction: column; gap: 8px; }
   .calendar { display: none; width: 100%; }
   .calendar.open { display: block; }
