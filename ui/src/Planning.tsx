@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { api, clock, DayEntry, dayRange, fmt, Meeting, PlanItem, Recap, Slot, slotOf, slotStart, Task, todayStr } from "./api";
 import { DurationInput, parseDuration } from "./Duration";
 import { StateBadge, useStateDefs } from "./state";
@@ -186,12 +186,42 @@ export function Planning() {
   ];
   const grand = parts.reduce((n, p) => n + p.seconds, 0);
 
+  const [calOpen, setCalOpen] = useState(false);
+  const goDay = (k: string) => {
+    setSelected(k);
+    const [y, m] = k.split("-").map(Number);
+    setMonth(new Date(y, m - 1, 1));
+  };
+  const addDays = (k: string, n: number) => {
+    const d = new Date(k + "T00:00:00");
+    d.setDate(d.getDate() + n);
+    return key(d);
+  };
+  // Closest earlier day (before the selected one) that has logged time.
+  const goPrevWorked = async () => {
+    for (let i = 1; i <= 31; i++) {
+      const k = addDays(selected, -i);
+      const [from, to] = dayRange(k);
+      const r = await api.recap(from, to).catch(() => null);
+      if (r && r.total_seconds > 0) return goDay(k);
+    }
+  };
+
   const shift = (delta: number) =>
     setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
 
   return (
     <section className="recap">
-      <div className="calendar">
+      <div className="day-nav">
+        <button className="icon" title="Previous day" onClick={() => goDay(addDays(selected, -1))}><ChevronLeft size={16} /></button>
+        <strong className="day-title">{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "full" })}</strong>
+        <button className="icon" title="Next day" onClick={() => goDay(addDays(selected, 1))}><ChevronRight size={16} /></button>
+        <button className="icon" title="Calendar" onClick={() => setCalOpen(!calOpen)}><CalendarDays size={16} /></button>
+        <button title="Last day with entries" onClick={goPrevWorked}>Last worked day</button>
+        <button title="Today" disabled={selected === today} onClick={() => goDay(today)}>Today</button>
+      </div>
+      <div className="recap-body">
+      <div className={`calendar ${calOpen ? "open" : ""}`}>
         <div className="cal-head">
           <button className="icon" onClick={() => shift(-1)}><ChevronLeft size={16} /></button>
           <strong>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</strong>
@@ -220,7 +250,6 @@ export function Planning() {
         </div>
       </div>
       <div className="day-detail">
-        <h3>{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "full" })}</h3>
         {err && <p className="msg">{err}</p>}
         <div className="meetings-head">
           <button className="icon" title="Refresh calendar" disabled={syncing} onClick={() => loadMeetings(true)}>
@@ -413,6 +442,7 @@ export function Planning() {
             </div>
           </div>
         )}
+      </div>
       </div>
     </section>
   );
