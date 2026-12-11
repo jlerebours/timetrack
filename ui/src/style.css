@@ -26,7 +26,10 @@ code { background: #2d2f33; padding: 1px 4px; border-radius: 3px; }
 .card.running { outline: 2px solid #3f9b5a; }
 .card-foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
 .card-foot .num { flex: 1; font-variant-numeric: tabular-nums; }
-.recap { display: flex; gap: 24px; align-items: flex-start; }
+.recap { display: block; }
+.recap-body { display: flex; gap: 24px; align-items: flex-start; }
+.day-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.day-title { flex: 1; min-width: 0; text-align: center; }
 .calendar { width: 340px; }
 .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
@@ -56,7 +59,7 @@ code { background: #2d2f33; padding: 1px 4px; border-radius: 3px; }
 /* Fixed-height shell: only the content area scrolls, avoiding scrollbar flicker. */
 html, body, #root { height: 100%; overflow: hidden; }
 .main { display: flex; flex-direction: column; height: 100%; }
-.main > section, .main > div { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.main > section, .main > div { flex: 1; min-height: 0; overflow-y: auto;  }
 .titlebar { flex: none; }
 .main > .titlebar { flex: none; overflow: visible; }
 .board { padding-bottom: 8px; }
@@ -226,8 +229,19 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
   .titlebar { flex-wrap: wrap; }
   .tabs button { padding: 6px 10px; }
   .tab-label { display: none; }
+  .recap-body { flex-direction: column; gap: 8px; }
+  .calendar { display: none; width: 100%; }
+  .calendar.open { display: block; }
+  .day-detail { width: 100%; }
+  .slots { grid-template-columns: 1fr; }
   .column { min-width: 82vw; width: 82vw; }
-  .board { scroll-snap-type: x mandatory; }
+  .board { scrollbar-width: thin; scrollbar-color: #555 transparent; scroll-snap-type: x mandatory; }
   .column { scroll-snap-align: center; }
   input, select, textarea, button { font-size: 16px; }
 }
+
+/* Slim dark scrollbars (web) */
+* { scrollbar-width: thin; scrollbar-color: #555 transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
