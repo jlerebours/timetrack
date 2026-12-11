@@ -138,7 +138,7 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <button className="icon" title="Maximize / restore" onClick={() => win().then((w) => w.toggleMaximize())}>
             <Square size={13} />
           </button>
-          <button className="icon close" title="Quit" onClick={() => win().then((w) => w.close())}>
+          <button className="icon close" title="Close to tray" onClick={() => win().then((w) => w.close())}>
             <X size={15} />
           </button>
         </>
