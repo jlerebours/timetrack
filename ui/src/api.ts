@@ -30,7 +30,13 @@ export async function setConnection(c: Connection | null) {
 
 export class AuthError extends Error {}
 
-async function rpc<T>(cmd: string, args: Record<string, unknown> = {}, conn = getConnection()): Promise<T> {
+/** Renews the OIDC access token; registered by auth.ts. */
+let refresher: (() => Promise<void>) | null = null;
+export const setRefresher = (f: () => Promise<void>) => {
+  refresher = f;
+};
+
+async function rpc<T>(cmd: string, args: Record<string, unknown> = {}, conn = getConnection(), retried = false): Promise<T> {
   if (!conn) throw new AuthError("not connected");
   const base = conn.url.replace(/\/+$/, "");
   let res: Response;
@@ -43,16 +49,23 @@ async function rpc<T>(cmd: string, args: Record<string, unknown> = {}, conn = ge
   } catch {
     throw new Error("server unreachable");
   }
-  if (res.status === 401) throw new AuthError("invalid token");
+  if (res.status === 401) {
+    if (!retried && refresher) {
+      try {
+        await refresher();
+      } catch {
+        throw new AuthError("session expired");
+      }
+      return rpc<T>(cmd, args, getConnection(), true);
+    }
+    throw new AuthError("session expired");
+  }
   const text = await res.text();
   if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
   return text ? JSON.parse(text) : (undefined as T);
 }
 
 const call = rpc;
-
-/** Checks a server/token pair without saving it. */
-export const checkConnection = (c: Connection) => rpc<Config>("get_config", {}, c);
 
 export async function openExternal(url: string) {
   if (isTauri) {
