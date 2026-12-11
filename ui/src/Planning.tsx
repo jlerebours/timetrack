@@ -214,10 +214,10 @@ export function Planning() {
     <section className="recap">
       <div className="day-nav">
         <button className="icon" title="Previous day" onClick={() => goDay(addDays(selected, -1))}><ChevronLeft size={16} /></button>
-        <strong className="day-title">{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { dateStyle: "full" })}</strong>
+        <strong className="day-title">{new Date(selected + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</strong>
         <button className="icon" title="Next day" onClick={() => goDay(addDays(selected, 1))}><ChevronRight size={16} /></button>
         <button className="icon" title="Calendar" onClick={() => setCalOpen(!calOpen)}><CalendarDays size={16} /></button>
-        <button title="Last day with entries" onClick={goPrevWorked}>Last worked day</button>
+        <button title="Last day with entries" onClick={goPrevWorked}>Last worked</button>
         <button title="Today" disabled={selected === today} onClick={() => goDay(today)}>Today</button>
       </div>
       <div className="recap-body">
