@@ -1,3 +1,10 @@
+FROM docker.io/library/node:22-bookworm-slim AS ui
+WORKDIR /src
+COPY package.json package-lock.json tsconfig.json vite.config.ts ./
+RUN npm ci
+COPY ui ./ui
+RUN npm run build
+
 FROM docker.io/library/rust:1-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -8,8 +15,10 @@ RUN mkdir -p src-tauri/src && echo 'fn main() {}' > src-tauri/src/main.rs && tou
     && cargo build --release -p timetrack-server
 
 FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/timetrack-server /usr/local/bin/timetrack-server
-ENV TIMETRACK_DATA=/data TIMETRACK_LISTEN=0.0.0.0:8080
+COPY --from=ui /src/dist /app/web
+ENV TIMETRACK_DATA=/data TIMETRACK_WEB=/app/web TIMETRACK_LISTEN=0.0.0.0:8080
 VOLUME /data
 EXPOSE 8080
 USER 10001

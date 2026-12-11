@@ -1,4 +1,65 @@
-import { invoke } from "@tauri-apps/api/core";
+/** True inside the desktop shell, where the UI is bundled and the server is remote. */
+export const isTauri = "__TAURI_INTERNALS__" in window;
+
+const CONN_KEY = "timetrack-connection";
+
+export interface Connection {
+  url: string;
+  token: string;
+}
+
+export function getConnection(): Connection | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CONN_KEY) ?? "null");
+    if (c?.token && (c.url || !isTauri)) return c;
+  } catch {
+    /* ignore corrupt value */
+  }
+  return null;
+}
+
+/** Remembers the server; the desktop tray reads the same values through the shell. */
+export async function setConnection(c: Connection | null) {
+  if (c) localStorage.setItem(CONN_KEY, JSON.stringify(c));
+  else localStorage.removeItem(CONN_KEY);
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("set_connection", { url: c?.url ?? "", token: c?.token ?? "" });
+  }
+}
+
+export class AuthError extends Error {}
+
+async function rpc<T>(cmd: string, args: Record<string, unknown> = {}, conn = getConnection()): Promise<T> {
+  if (!conn) throw new AuthError("not connected");
+  const base = conn.url.replace(/\/+$/, "");
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/rpc/${cmd}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${conn.token}` },
+      body: JSON.stringify(args),
+    });
+  } catch {
+    throw new Error("server unreachable");
+  }
+  if (res.status === 401) throw new AuthError("invalid token");
+  const text = await res.text();
+  if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+  return text ? JSON.parse(text) : (undefined as T);
+}
+
+const call = rpc;
+
+/** Checks a server/token pair without saving it. */
+export const checkConnection = (c: Connection) => rpc<Config>("get_config", {}, c);
+
+export async function openExternal(url: string) {
+  if (isTauri) {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  } else window.open(url, "_blank", "noopener");
+}
 
 export interface Todo {
   id: number;
@@ -58,8 +119,6 @@ export interface Config {
   team_epic: string;
   team_members: string;
   has_ics: boolean;
-  sync_url: string;
-  has_sync_token: boolean;
 }
 export interface Meeting {
   title: string;
@@ -83,58 +142,56 @@ export interface TeamItem {
 }
 
 export const api = {
-  getConfig: () => invoke<Config>("get_config"),
+  getConfig: () => call<Config>("get_config"),
   saveConfig: (org: string, project: string, pat: string | null) =>
-    invoke<void>("save_config", { org, project, pat }),
-  setTimezone: (tz: string) => invoke<void>("set_timezone", { tz }),
-  searchAzure: (query: string) => invoke<Task[]>("search_azure", { query }),
-  setClosedDays: (days: number) => invoke<void>("set_closed_days", { days }),
-  setTeamMembers: (members: string) => invoke<void>("set_team_members", { members }),
-  setTeamEpic: (title: string) => invoke<void>("set_team_epic", { title }),
-  teamItems: () => invoke<TeamData>("team_items"),
-  assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
-  saveIcs: (url: string) => invoke<void>("save_ics", { url }),
-  saveSync: (url: string, token: string | null) => invoke<void>("save_sync", { url, token }),
-  testSync: () => invoke<string>("test_sync"),
+    call<void>("save_config", { org, project, pat }),
+  setTimezone: (tz: string) => call<void>("set_timezone", { tz }),
+  searchAzure: (query: string) => call<Task[]>("search_azure", { query }),
+  setClosedDays: (days: number) => call<void>("set_closed_days", { days }),
+  setTeamMembers: (members: string) => call<void>("set_team_members", { members }),
+  setTeamEpic: (title: string) => call<void>("set_team_epic", { title }),
+  teamItems: () => call<TeamData>("team_items"),
+  assignItem: (id: number, who: string | null) => call<void>("assign_item", { id, who }),
+  saveIcs: (url: string) => call<void>("save_ics", { url }),
   meetings: (from: number, to: number, force = false) =>
-    invoke<Meeting[]>("meetings", { from, to, force }),
+    call<Meeting[]>("meetings", { from, to, force }),
   testAzure: (org: string, project: string, pat: string | null) =>
-    invoke<string>("test_azure", { org, project, pat }),
+    call<string>("test_azure", { org, project, pat }),
   testIcs: (url: string | null) => {
     const from = Math.floor(Date.now() / 1000);
-    return invoke<string>("test_ics", { url, from, to: from + 7 * 86400 });
+    return call<string>("test_ics", { url, from, to: from + 7 * 86400 });
   },
-  listTasks: () => invoke<Task[]>("list_tasks"),
-  addLocalTask: (title: string) => invoke<Task>("add_local_task", { title }),
-  listTodos: () => invoke<Todo[]>("list_todos"),
-  addTodo: (title: string) => invoke<void>("add_todo", { title }),
-  setTodoDone: (id: number, done: boolean) => invoke<void>("set_todo_done", { id, done }),
-  deleteTodo: (id: number) => invoke<void>("delete_todo", { id }),
-  promoteTodo: (id: number) => invoke<Task>("promote_todo", { id }),
-  archiveTask: (id: number) => invoke<void>("archive_task", { id }),
+  listTasks: () => call<Task[]>("list_tasks"),
+  addLocalTask: (title: string) => call<Task>("add_local_task", { title }),
+  listTodos: () => call<Todo[]>("list_todos"),
+  addTodo: (title: string) => call<void>("add_todo", { title }),
+  setTodoDone: (id: number, done: boolean) => call<void>("set_todo_done", { id, done }),
+  deleteTodo: (id: number) => call<void>("delete_todo", { id }),
+  promoteTodo: (id: number) => call<Task>("promote_todo", { id }),
+  archiveTask: (id: number) => call<void>("archive_task", { id }),
   /** `date` is YYYY-MM-DD; the half-day only decides where the entry shows in the planning. */
   addTime: (id: number, minutes: number, date: string, slot: Slot) =>
-    invoke<void>("add_time", { id, minutes, start: slotStart(date, slot) }),
-  updateEntry: (id: number, minutes: number, start: number) => invoke<void>("update_entry", { id, minutes, start }),
-  deleteEntry: (id: number) => invoke<void>("delete_entry", { id }),
-  addPlan: (id: number, day: string, slot: Slot) => invoke<void>("add_plan", { id, day, slot }),
-  listPlans: (day: string) => invoke<PlanItem[]>("list_plans", { day }),
-  movePlan: (id: number, slot: Slot) => invoke<void>("move_plan", { id, slot }),
-  getNote: (day: string) => invoke<string>("get_note", { day }),
-  setNote: (day: string, body: string) => invoke<void>("set_note", { day, body }),
-  deletePlan: (id: number) => invoke<void>("delete_plan", { id }),
-  startTask: (id: number) => invoke<void>("start_task", { id }),
-  stopTimer: () => invoke<void>("stop_timer"),
-  stopTimerAt: (end: number) => invoke<void>("stop_timer_at", { end }),
-  current: () => invoke<Current | null>("current"),
-  dayEntries: (from: number, to: number) => invoke<DayEntry[]>("day_entries", { from, to }),
-  recap: (from: number, to: number) => invoke<Recap>("recap", { from, to }),
-  syncAzure: () => invoke<number>("sync_azure"),
-  boardStates: () => invoke<StateDef[]>("board_states"),
+    call<void>("add_time", { id, minutes, start: slotStart(date, slot) }),
+  updateEntry: (id: number, minutes: number, start: number) => call<void>("update_entry", { id, minutes, start }),
+  deleteEntry: (id: number) => call<void>("delete_entry", { id }),
+  addPlan: (id: number, day: string, slot: Slot) => call<void>("add_plan", { id, day, slot }),
+  listPlans: (day: string) => call<PlanItem[]>("list_plans", { day }),
+  movePlan: (id: number, slot: Slot) => call<void>("move_plan", { id, slot }),
+  getNote: (day: string) => call<string>("get_note", { day }),
+  setNote: (day: string, body: string) => call<void>("set_note", { day, body }),
+  deletePlan: (id: number) => call<void>("delete_plan", { id }),
+  startTask: (id: number) => call<void>("start_task", { id }),
+  stopTimer: () => call<void>("stop_timer"),
+  stopTimerAt: (end: number) => call<void>("stop_timer_at", { end }),
+  current: () => call<Current | null>("current"),
+  dayEntries: (from: number, to: number) => call<DayEntry[]>("day_entries", { from, to }),
+  recap: (from: number, to: number) => call<Recap>("recap", { from, to }),
+  syncAzure: () => call<number>("sync_azure"),
+  boardStates: () => call<StateDef[]>("board_states"),
   moveTask: (id: number, newState: string, originalEstimate?: number) =>
-    invoke<void>("move_task", { id, newState, originalEstimate: originalEstimate ?? null }),
+    call<void>("move_task", { id, newState, originalEstimate: originalEstimate ?? null }),
   pushTime: (id: number, originalEstimate?: number) =>
-    invoke<number>("push_time", { id, originalEstimate: originalEstimate ?? null }),
+    call<number>("push_time", { id, originalEstimate: originalEstimate ?? null }),
 };
 
 export function fmt(seconds: number): string {
