@@ -7,7 +7,7 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{middleware, Json, Router};
+use axum::{Json, Router};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,37 +62,8 @@ async fn rpc_call(
     out.map(Json).map_err(|msg| (StatusCode::BAD_REQUEST, msg).into_response())
 }
 
-async fn require_auth(
-    State(st): State<Shared>,
-    req: axum::extract::Request,
-    next: middleware::Next,
-) -> Response {
-    match authorize(&st, req.headers()).await {
-        Ok(()) => next.run(req).await,
-        Err(r) => r,
-    }
-}
-
 async fn health() -> &'static str {
     "ok"
-}
-
-/// Desktop app builds dropped in `TIMETRACK_DOWNLOADS`; they are served only with the bearer token.
-fn downloads_dir() -> PathBuf {
-    PathBuf::from(std::env::var("TIMETRACK_DOWNLOADS").unwrap_or_else(|_| "/app/downloads".into()))
-}
-
-async fn downloads_list() -> Json<Vec<String>> {
-    let mut names: Vec<String> = std::fs::read_dir(downloads_dir())
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().is_file())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    Json(names)
 }
 
 fn app(state: Shared, web: PathBuf) -> Router {
@@ -101,12 +72,6 @@ fn app(state: Shared, web: PathBuf) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/api/rpc/:cmd", post(rpc_call))
-        .merge(
-            Router::new()
-                .route("/downloads.json", get(downloads_list))
-                .nest_service("/downloads", ServeDir::new(downloads_dir()))
-                .route_layer(middleware::from_fn_with_state(state.clone(), require_auth)),
-        )
         .fallback_service(ui)
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(
