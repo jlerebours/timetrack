@@ -264,7 +264,9 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
   .col-tab.cat-InProgress { border-top-color: #4f9cf0; }
   .col-tab.cat-Resolved { border-top-color: #e0a030; }
   .col-tab.cat-Completed { border-top-color: #3fcf6a; }
-  .board { display: block; overflow-x: hidden; }
+  .board, .board-view .board { display: block; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .board-view .column.active { height: auto; }
+  .board-view .cards { overflow: visible; }
   .board-view .column { display: none; min-width: 0; width: auto; }
   .board-view .column.active { display: flex; }
   .move-select { display: inline-block; max-width: 110px; }
