@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plug, X } from "lucide-react";
-import { api, Config, isTauri, openExternal, setConnection, setTimezone } from "./api";
+import { api, Config, isTauri, openExternal, setTimezone } from "./api";
+import { signOut } from "./auth";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
@@ -223,7 +224,7 @@ export function Settings() {
       <p>
         <button
           onClick={async () => {
-            await setConnection(null);
+            await signOut();
             location.reload();
           }}
         >
