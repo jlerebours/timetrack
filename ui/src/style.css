@@ -182,6 +182,7 @@ button.round:hover { background: #3a82d6; }
 .slot h4 { justify-content: flex-start; }
 
 .plan-pick form.inline.plan-add input { width: auto; flex: 1; min-width: 0; }
+form.inline.plan-add input { width: auto; flex: 1; min-width: 0; }
 
 .duration { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .duration .chip { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
