@@ -123,6 +123,56 @@ struct Config {
     team_members: String,
     has_ics: bool,
     timezone: String,
+    sync_url: String,
+    has_sync_token: bool,
+}
+
+const SYNC_USER: &str = "sync-token";
+
+fn get_sync_token() -> Option<String> {
+    keyring::Entry::new(KEYRING_SERVICE, SYNC_USER).ok()?.get_password().ok().filter(|t| !t.is_empty())
+}
+
+/// Stores the sync server URL (and token in the keyring); an empty URL disables syncing.
+#[tauri::command]
+fn save_sync(state: State<AppState>, url: String, token: Option<String>) -> CmdResult<()> {
+    state.db.lock().map_err(e)?.set_setting("sync_url", url.trim()).map_err(e)?;
+    if let Some(token) = token.filter(|t| !t.trim().is_empty()) {
+        keyring::Entry::new(KEYRING_SERVICE, SYNC_USER)
+            .map_err(e)?
+            .set_password(token.trim())
+            .map_err(e)?;
+    }
+    Ok(())
+}
+
+/// One sync round-trip: upload the snapshot, apply what the phone queued, acknowledge it next time.
+fn sync_once(app: &AppHandle, ack: &mut Vec<i64>) -> Result<usize, String> {
+    let state = app.state::<AppState>();
+    let url = state.db.lock().map_err(e)?.get_setting("sync_url").map_err(e)?.unwrap_or_default();
+    if url.is_empty() {
+        return Ok(0);
+    }
+    let token = get_sync_token().ok_or("no sync token stored")?;
+    let snapshot = state.db.lock().map_err(e)?.snapshot(now()).map_err(e)?;
+    let req = timetrack_core::sync::SyncRequest { snapshot, ack: std::mem::take(ack) };
+    let resp = timetrack_core::sync::sync(&url, &token, &req).map_err(e)?;
+    let applied = state.db.lock().map_err(e)?.apply_commands(&resp.commands, now()).map_err(e)?;
+    let n = applied.len();
+    *ack = applied;
+    Ok(n)
+}
+
+#[tauri::command]
+async fn test_sync(app: AppHandle) -> CmdResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if get_sync_token().is_none() {
+            return Err("save a token first".to_string());
+        }
+        sync_once(&app, &mut Vec::new()).map(|n| format!("Connected ({n} command(s) applied)"))
+    })
+    .await
+    .map_err(e)?
 }
 
 fn client(db: &Db) -> CmdResult<Client> {
@@ -263,6 +313,8 @@ fn get_config(state: State<AppState>) -> CmdResult<Config> {
         team_members: db.get_setting("team_members").map_err(e)?.unwrap_or_default(),
         has_ics: get_ics_url().is_some(),
         timezone: db.get_setting("timezone").map_err(e)?.unwrap_or_default(),
+        sync_url: db.get_setting("sync_url").map_err(e)?.unwrap_or_default(),
+        has_sync_token: get_sync_token().is_some(),
     })
 }
 
@@ -651,6 +703,16 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_secs(3000));
             });
 
+            // Phone sync: upload the snapshot and apply queued commands every few seconds.
+            let syncer = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut ack = Vec::new();
+                loop {
+                    let _ = sync_once(&syncer, &mut ack);
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                }
+            });
+
             if let Some(icon) = app.default_window_icon() {
                 for (_, w) in app.webview_windows() {
                     let _ = w.set_icon(icon.clone());
@@ -733,6 +795,8 @@ fn main() {
             set_team_epic,
             set_team_members,
             save_ics,
+            save_sync,
+            test_sync,
             test_azure,
             test_ics,
             meetings,

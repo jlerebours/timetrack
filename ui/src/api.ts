@@ -58,6 +58,8 @@ export interface Config {
   team_epic: string;
   team_members: string;
   has_ics: boolean;
+  sync_url: string;
+  has_sync_token: boolean;
 }
 export interface Meeting {
   title: string;
@@ -92,6 +94,8 @@ export const api = {
   teamItems: () => invoke<TeamData>("team_items"),
   assignItem: (id: number, who: string | null) => invoke<void>("assign_item", { id, who }),
   saveIcs: (url: string) => invoke<void>("save_ics", { url }),
+  saveSync: (url: string, token: string | null) => invoke<void>("save_sync", { url, token }),
+  testSync: () => invoke<string>("test_sync"),
   meetings: (from: number, to: number, force = false) =>
     invoke<Meeting[]>("meetings", { from, to, force }),
   testAzure: (org: string, project: string, pat: string | null) =>
