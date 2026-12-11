@@ -1,9 +1,25 @@
 import { useEffect, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Plug, X } from "lucide-react";
-import { api, Config, setTimezone } from "./api";
+import { api, Config, isTauri, openExternal, setConnection, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
+
+function Downloads() {
+  if (isTauri) return null;
+  const url = "https://github.com/jlerebours/timetrack/releases/latest";
+  return (
+    <>
+      <h3>Desktop app (tray)</h3>
+      <p className="hint">
+        Download the latest AppImage from GitHub (private repo: you must be signed in), make it executable and run it;
+        enter this server URL and your token.
+      </p>
+      <p>
+        <a href={url} onClick={(e) => (e.preventDefault(), openExternal(url))}>Latest desktop release</a>
+      </p>
+    </>
+  );
+}
 
 export function Settings() {
   const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "" });
@@ -88,7 +104,7 @@ export function Settings() {
           <a
             href="#"
             onClick={(e) => (
-              e.preventDefault(), openUrl(`https://dev.azure.com/${cfg.org}/_usersSettings/tokens`)
+              e.preventDefault(), openExternal(`https://dev.azure.com/${cfg.org}/_usersSettings/tokens`)
             )}
           >
             Open the token page
@@ -99,7 +115,7 @@ export function Settings() {
         className="wide"
         type="password"
         value={pat}
-        placeholder={cfg.has_pat ? "stored in OS keyring — leave empty to keep" : "paste your token"}
+        placeholder={cfg.has_pat ? "stored on the server — leave empty to keep" : "paste your token"}
         onChange={(e) => setPat(e.target.value)}
       />
       <p>
@@ -166,7 +182,7 @@ export function Settings() {
         className="wide"
         type="password"
         value={ics}
-        placeholder={cfg.has_ics ? "stored in OS keyring" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
+        placeholder={cfg.has_ics ? "stored on the server" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
         onChange={(e) => setIcs(e.target.value)}
       />
       <button onClick={() => test("ics", () => api.testIcs(ics || null))}>
@@ -197,6 +213,23 @@ export function Settings() {
           <option key={z} value={z} />
         ))}
       </datalist>
+
+      <Downloads />
+
+      <h3>8. Server</h3>
+      <p className="hint">
+        Your data, the Azure token and the calendar link live on the Timetrack server.
+      </p>
+      <p>
+        <button
+          onClick={async () => {
+            await setConnection(null);
+            location.reload();
+          }}
+        >
+          Disconnect
+        </button>
+      </p>
 
       <p>
         <button

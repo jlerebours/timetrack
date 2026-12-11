@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, RefreshCw, Undo2, UserCheck } from "lucide-react";
-import { api, TeamItem } from "./api";
+import { api, openExternal, TeamItem } from "./api";
 import { Member, parseMembers, PersonPicker } from "./people";
 
 const UNDO_SECONDS = 6;
@@ -143,7 +142,7 @@ export function Team() {
               <td>
                 {i.context && <div className="ctx">{i.context}</div>}
                 <span className="badge type">{i.item_type}</span>{" "}
-                <a href={i.url} onClick={(e) => (e.preventDefault(), openUrl(i.url))}>
+                <a href={i.url} onClick={(e) => (e.preventDefault(), openExternal(i.url))}>
                   #{i.id} <ExternalLink size={10} />
                 </a>{" "}
                 {i.title}

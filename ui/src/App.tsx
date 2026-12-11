@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CalendarDays,
   Check,
   Clock,
+  Download,
   ExternalLink,
   KanbanSquare,
   ListTodo,
@@ -13,15 +11,15 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Square,
-  StickyNote,
   Timer,
   Upload,
   Users,
   X,
 } from "lucide-react";
-import { api, currentSlot, fmt, Slot, StateDef, Task, todayStr } from "./api";
+import { api, currentSlot, fmt, isTauri, openExternal, Slot, StateDef, Task, todayStr } from "./api";
 import { DurationInput, parseDuration } from "./Duration";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
@@ -43,7 +41,10 @@ export function Main() {
   const [tab, setTab] = useState<Tab>("board");
   const [newSignal, setNewSignal] = useState(0);
   useEffect(() => {
-    const un = listen("new-task", () => (setTab("board"), setNewSignal((n) => n + 1)));
+    if (!isTauri) return;
+    const un = import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("new-task", () => (setTab("board"), setNewSignal((n) => n + 1))),
+    );
     return () => void un.then((f) => f());
   }, []);
   return (
@@ -110,8 +111,34 @@ const localCat: Record<string, string> = { "To Do": "Proposed", Doing: "InProgre
 const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) => c === cat)?.[0] ?? "To Do";
 
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
-  const w = getCurrentWindow();
+  const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
   const cur = useCurrent();
+  const [update, setUpdate] = useState<{ version: string; install: () => Promise<void> } | null>(null);
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    if (!isTauri) return;
+    const check = async () => {
+      try {
+        const { check } = await import("@tauri-apps/plugin-updater");
+        const u = await check();
+        if (u) {
+          setUpdate({
+            version: u.version,
+            install: async () => {
+              await u.downloadAndInstall();
+              const { relaunch } = await import("@tauri-apps/plugin-process");
+              await relaunch();
+            },
+          });
+        }
+      } catch {
+        // offline or no release yet
+      }
+    };
+    check();
+    const id = setInterval(check, 6 * 3600 * 1000);
+    return () => clearInterval(id);
+  }, []);
   return (
     <header className="titlebar" data-tauri-drag-region>
       <span className="brand" data-tauri-drag-region>
@@ -120,7 +147,7 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
       <nav className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={t.id === tab ? "active" : ""} onClick={() => setTab(t.id)}>
-            {t.icon} {t.label}
+            {t.icon} <span className="tab-label">{t.label}</span>
           </button>
         ))}
       </nav>
@@ -130,15 +157,32 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <span className="dot" /> {fmt(cur.elapsed_seconds)}
         </span>
       )}
-      <button className="icon" title="Minimize" onClick={() => w.minimize()}>
-        <Minus size={15} />
-      </button>
-      <button className="icon" title="Maximize / restore" onClick={() => w.toggleMaximize()}>
-        <Square size={13} />
-      </button>
-      <button className="icon close" title="Quit" onClick={() => w.close()}>
-        <X size={15} />
-      </button>
+      {update && (
+        <button
+          className="primary update-btn"
+          disabled={updating}
+          title="Download the new version and restart"
+          onClick={() => {
+            setUpdating(true);
+            update.install().catch(() => setUpdating(false));
+          }}
+        >
+          <Download size={14} /> {updating ? "Updating…" : `Update ${update.version}`}
+        </button>
+      )}
+      {isTauri && (
+        <>
+          <button className="icon" title="Minimize" onClick={() => win().then((w) => w.minimize())}>
+            <Minus size={15} />
+          </button>
+          <button className="icon" title="Maximize / restore" onClick={() => win().then((w) => w.toggleMaximize())}>
+            <Square size={13} />
+          </button>
+          <button className="icon close" title="Close to tray" onClick={() => win().then((w) => w.close())}>
+            <X size={15} />
+          </button>
+        </>
+      )}
     </header>
   );
 }
@@ -169,6 +213,7 @@ function Board({ newSignal }: { newSignal: number }) {
   const [pushAsk, setPushAsk] = useState<number | null>(null);
   const [estAsk, setEstAsk] = useState<{ id: number; value: string; moveTo?: string } | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
+  const [activeCol, setActiveCol] = useState<string | null>(null);
   const cur = useCurrent();
 
   // Azure tickets matching the quick-add text, so they can be assigned to me.
@@ -277,16 +322,19 @@ function Board({ newSignal }: { newSignal: number }) {
         }}
       >
         <div className="addbox">
-          <StickyNote size={15} />
+          <Search size={15} />
           <input
             ref={addRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={startNew ? "New local task to start now…" : "Add a local task, or search Azure to assign…"}
+            enterKeyHint="done"
+            placeholder={startNew ? "New local task to start now (Enter)…" : "Search Azure · Enter creates a local task"}
           />
-          <button type="submit" className="primary" title="Add local task">
-            <Plus size={15} /> Add
-          </button>
+          {title.trim() && (
+            <button type="submit" className="icon" title="Create a local task with this title">
+              <Plus size={15} />
+            </button>
+          )}
           {hits.length > 0 && (
             <div className="hits">
               {hits.slice(0, 8).map((t) => (
@@ -301,9 +349,10 @@ function Board({ newSignal }: { newSignal: number }) {
           )}
         </div>
         <span className="grow" />
+        <label className="closed-filter" title="Closed tickets to keep on the board">
+        <span>Closed</span>
         <select
           disabled={busy}
-          title="Closed tickets to keep on the board"
           value={closed}
           onChange={(e) =>
             run(async () => {
@@ -316,20 +365,37 @@ function Board({ newSignal }: { newSignal: number }) {
         >
           {[...new Set([1, 7, 14, 30, 0, closed])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((d) => (
             <option key={d} value={d}>
-              {d === 0 ? "closed: all" : `closed: ${d}d`}
+              {d === 0 ? "all" : `${d}d`}
             </option>
           ))}
         </select>
+        </label>
         <button type="button" disabled={busy} onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
           <RefreshCw size={14} className={busy ? "spin" : ""} /> Sync Azure
         </button>
       </form>
       {msg && <p className="msg">{msg}</p>}
+      {(() => {
+        const cols = columnsOf(tasks, defs);
+        const shown = cols.find((c) => c.key === activeCol) ?? cols.find((c) => c.category === "InProgress") ?? cols[0];
+        return (
+          <>
+            <div className="col-tabs">
+              {cols.map((c) => (
+                <button
+                  key={c.key}
+                  className={`col-tab cat-${c.category ?? "Unknown"} ${c.key === shown?.key ? "on" : ""}`}
+                  onClick={() => setActiveCol(c.key)}
+                >
+                  {c.title} <small>{c.tasks.length}</small>
+                </button>
+              ))}
+            </div>
       <div className="board">
-        {columnsOf(tasks, defs).map((col) => (
+        {cols.map((col) => (
           <div
             key={col.key}
-            className={`column cat-${col.category ?? "Unknown"} ${over === col.key ? "over" : ""}`}
+            className={`column cat-${col.category ?? "Unknown"} ${over === col.key ? "over" : ""} ${col.key === shown?.key ? "active" : ""}`}
             onDragOver={(e) => (e.preventDefault(), setOver(col.key))}
             onDragLeave={() => setOver(null)}
             onDrop={(e) => {
@@ -366,7 +432,7 @@ function Board({ newSignal }: { newSignal: number }) {
                           className="idlink"
                           href={t.url ?? "#"}
                           title="Open in Azure DevOps"
-                          onClick={(e) => (e.preventDefault(), t.url && openUrl(t.url))}
+                          onClick={(e) => (e.preventDefault(), t.url && openExternal(t.url))}
                         >
                           #{t.azure_id} <ExternalLink size={10} />
                         </a>
@@ -467,6 +533,20 @@ function Board({ newSignal }: { newSignal: number }) {
                           <ListTodo size={14} />
                         </button>
                       )}
+                      <select
+                        className="move-select"
+                        disabled={busy}
+                        value=""
+                        title="Move to another column"
+                        onChange={(e) => e.target.value && move(t.id, e.target.value)}
+                      >
+                        <option value="">Move to…</option>
+                        {cols.filter((c) => c.key !== col.key).map((c) => (
+                          <option key={c.key} value={c.title}>
+                            {c.title}
+                          </option>
+                        ))}
+                      </select>
                       {t.source === "local" && !running && (
                         <button className="icon" title="Archive" onClick={() => run(() => api.archiveTask(t.id))}>
                           <X size={14} />
@@ -480,6 +560,9 @@ function Board({ newSignal }: { newSignal: number }) {
           </div>
         ))}
       </div>
+          </>
+        );
+      })()}
       {logging !== null && (
         <div className="overlay" onMouseDown={() => setLogging(null)}>
           <form
