@@ -10,9 +10,9 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Square,
-  StickyNote,
   Timer,
   Upload,
   Users,
@@ -282,16 +282,19 @@ function Board({ newSignal }: { newSignal: number }) {
         }}
       >
         <div className="addbox">
-          <StickyNote size={15} />
+          <Search size={15} />
           <input
             ref={addRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={startNew ? "New local task to start now…" : "Add a local task, or search Azure to assign…"}
+            enterKeyHint="done"
+            placeholder={startNew ? "New local task to start now (Enter)…" : "Search Azure · Enter creates a local task"}
           />
-          <button type="submit" className="primary" title="Add local task">
-            <Plus size={15} /> Add
-          </button>
+          {title.trim() && (
+            <button type="submit" className="icon" title="Create a local task with this title">
+              <Plus size={15} />
+            </button>
+          )}
           {hits.length > 0 && (
             <div className="hits">
               {hits.slice(0, 8).map((t) => (
@@ -306,9 +309,10 @@ function Board({ newSignal }: { newSignal: number }) {
           )}
         </div>
         <span className="grow" />
+        <label className="closed-filter" title="Closed tickets to keep on the board">
+        <span>Closed</span>
         <select
           disabled={busy}
-          title="Closed tickets to keep on the board"
           value={closed}
           onChange={(e) =>
             run(async () => {
@@ -321,10 +325,11 @@ function Board({ newSignal }: { newSignal: number }) {
         >
           {[...new Set([1, 7, 14, 30, 0, closed])].sort((a, b) => (a || 1e9) - (b || 1e9)).map((d) => (
             <option key={d} value={d}>
-              {d === 0 ? "closed: all" : `closed: ${d}d`}
+              {d === 0 ? "all" : `${d}d`}
             </option>
           ))}
         </select>
+        </label>
         <button type="button" disabled={busy} onClick={() => run(api.syncAzure, (n) => `Synced ${n} work items`)}>
           <RefreshCw size={14} className={busy ? "spin" : ""} /> Sync Azure
         </button>

@@ -191,7 +191,10 @@ form.inline.plan-add input { width: auto; flex: 1; min-width: 0; }
 form.inline .duration input.dur-input { width: 64px; min-width: 0; text-align: center; }
 
 .addbox { position: relative; }
-.addbox input { width: 340px; }
+.addbox input { width: 340px; flex: 1 1 auto; min-width: 0; }
+.addbox > svg { flex: none; opacity: .6; }
+.closed-filter { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; background: #26282c; border: 1px solid #444; border-radius: 6px; font-size: 12px; color: #aaa; white-space: nowrap; }
+.closed-filter select { border: none; background: transparent; color: inherit; font: inherit; color: #ddd; padding: 6px 2px; outline: none; cursor: pointer; }
 .addbox .hits { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; padding: 4px; background: #26282c; border: 1px solid #444; border-radius: 6px; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
 
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
@@ -252,6 +255,9 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
   .team-table .assign input { flex: 1; width: auto; min-width: 0; }
   .team-filters { flex-wrap: wrap; }
   .toolbar { flex-wrap: wrap; }
+  .toolbar .grow { display: none; }
+  .toolbar .addbox { flex: 1 1 100%; min-height: 40px; }
+  .addbox input { padding: 10px 4px; min-height: 24px; }
   .recap-body { flex-direction: column; gap: 8px; }
   .calendar { display: none; width: 100%; }
   .calendar.open { display: block; }
