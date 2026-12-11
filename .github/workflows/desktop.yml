@@ -23,10 +23,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
-      - run: npm run tauri build -- --bundles appimage
-      - uses: softprops/action-gh-release@v2
+      - name: Version from run number
+        run: |
+          jq '.version = "0.1.${{ github.run_number }}"' src-tauri/tauri.conf.json > /tmp/c.json
+          mv /tmp/c.json src-tauri/tauri.conf.json
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
-          tag_name: desktop-${{ github.run_number }}
-          name: Desktop ${{ github.run_number }}
-          make_latest: true
-          files: target/release/bundle/appimage/*.AppImage
+          tagName: desktop-${{ github.run_number }}
+          releaseName: Desktop ${{ github.run_number }}
+          releaseDraft: false
+          includeUpdaterJson: true
+          args: --bundles appimage

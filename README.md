@@ -63,8 +63,14 @@ podman run -d --name timetrack-server --restart=always -p 8080:8080 -v timetrack
 
 The tray needs the native Tauri app. The GitHub Actions workflow `.github/workflows/desktop.yml` builds the AppImage
 and publishes it as a GitHub release (on pushes touching `src-tauri/` or `ui/`, or manually from the Actions tab).
-Settings → “Desktop app (tray)” links to the latest release; the repo is private, so GitHub itself requires a
-sign-in to download. Then `chmod +x Timetrack*.AppImage && ./Timetrack*.AppImage` and enter the server URL and token.
+Settings → “Desktop app (tray)” links to the latest release. Then `chmod +x Timetrack*.AppImage && ./Timetrack*.AppImage`
+and enter the server URL and token.
+
+**Auto-update**: the app checks `releases/latest/download/latest.json` (public repo required) at startup and every
+6 h; when a newer signed build exists, an “Update vX” button appears in the title bar and replaces the AppImage in
+place, then restarts. One-time setup: add the repo secret `TAURI_SIGNING_PRIVATE_KEY` (the private key generated with
+`npx tauri signer generate`; the matching public key is in `src-tauri/tauri.conf.json`). CI stamps the version as
+`0.1.<run number>`. The AppImage must be writable by you (keep it in e.g. `~/Applications`).
 
 ## Layout
 

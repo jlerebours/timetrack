@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Check,
   Clock,
+  Download,
   ExternalLink,
   KanbanSquare,
   ListTodo,
@@ -112,6 +113,32 @@ const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) =>
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
   const cur = useCurrent();
+  const [update, setUpdate] = useState<{ version: string; install: () => Promise<void> } | null>(null);
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    if (!isTauri) return;
+    const check = async () => {
+      try {
+        const { check } = await import("@tauri-apps/plugin-updater");
+        const u = await check();
+        if (u) {
+          setUpdate({
+            version: u.version,
+            install: async () => {
+              await u.downloadAndInstall();
+              const { relaunch } = await import("@tauri-apps/plugin-process");
+              await relaunch();
+            },
+          });
+        }
+      } catch {
+        // offline or no release yet
+      }
+    };
+    check();
+    const id = setInterval(check, 6 * 3600 * 1000);
+    return () => clearInterval(id);
+  }, []);
   return (
     <header className="titlebar" data-tauri-drag-region>
       <span className="brand" data-tauri-drag-region>
@@ -129,6 +156,19 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
         <span className="now" data-tauri-drag-region title={cur.task.title}>
           <span className="dot" /> {fmt(cur.elapsed_seconds)}
         </span>
+      )}
+      {update && (
+        <button
+          className="primary update-btn"
+          disabled={updating}
+          title="Download the new version and restart"
+          onClick={() => {
+            setUpdating(true);
+            update.install().catch(() => setUpdating(false));
+          }}
+        >
+          <Download size={14} /> {updating ? "Updating…" : `Update ${update.version}`}
+        </button>
       )}
       {isTauri && (
         <>
