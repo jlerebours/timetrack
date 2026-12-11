@@ -46,6 +46,20 @@ Migration from the standalone version: copy the old `timetrack.db` (desktop app 
 `timetrack.db` before the first start, then re-enter the PAT and calendar link in Settings (they are now stored on
 the server, not in the OS keyring). The server has no offline mode: the clients need to reach it.
 
+### Desktop app (tray) download
+
+The tray needs the native Tauri app. The GitHub Actions workflow `.github/workflows/desktop.yml` builds the AppImage
+(artifact `Timetrack-AppImage`; trigger it from the Actions tab or by pushing UI/shell changes). Drop the file in a
+host directory and mount it read-only into the server:
+
+```sh
+podman run -d ... -v /srv/timetrack-downloads:/app/downloads:ro ... timetrack-server
+```
+
+Settings → “Desktop app (tray)” then lists the files (web only). Downloads need the bearer token, like the API
+(`/downloads.json`, `/downloads/<file>`); `TIMETRACK_DOWNLOADS` overrides the directory. On the desktop:
+`chmod +x Timetrack*.AppImage && ./Timetrack*.AppImage`, then enter the server URL and token.
+
 ## Layout
 
 - `crates/core`: SQLite storage + Azure DevOps client (no Tauri dependency)
