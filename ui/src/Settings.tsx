@@ -1,45 +1,22 @@
 import { useEffect, useState } from "react";
 import { Plug, X } from "lucide-react";
-import { api, Config, getConnection, isTauri, openExternal, setConnection, setTimezone } from "./api";
+import { api, Config, openExternal, setConnection, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 function Downloads() {
-  const [files, setFiles] = useState<string[]>([]);
-  useEffect(() => {
-    fetch("/downloads.json", { headers: { Authorization: `Bearer ${getConnection()?.token ?? ""}` } })
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setFiles)
-      .catch(() => {});
-  }, []);
-  if (isTauri || files.length === 0) return null;
+  if (isTauri) return null;
+  const url = "https://github.com/jlerebours/timetrack/releases/latest";
   return (
     <>
       <h3>Desktop app (tray)</h3>
-      <p className="hint">Download, make it executable (AppImage) and run it; enter this server URL and your token.</p>
-      <ul>
-        {files.map((f) => (
-          <li key={f}>
-            <a
-              href={`/downloads/${encodeURIComponent(f)}`}
-              onClick={async (e) => {
-                e.preventDefault();
-                const r = await fetch(`/downloads/${encodeURIComponent(f)}`, {
-                  headers: { Authorization: `Bearer ${getConnection()?.token ?? ""}` },
-                });
-                if (!r.ok) return;
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(await r.blob());
-                a.download = f;
-                a.click();
-                URL.revokeObjectURL(a.href);
-              }}
-            >
-              {f}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <p className="hint">
+        Download the latest AppImage from GitHub (private repo: you must be signed in), make it executable and run it;
+        enter this server URL and your token.
+      </p>
+      <p>
+        <a href={url} onClick={(e) => (e.preventDefault(), openExternal(url))}>Latest desktop release</a>
+      </p>
     </>
   );
 }

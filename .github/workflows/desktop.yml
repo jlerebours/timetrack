@@ -9,6 +9,8 @@ on:
 jobs:
   appimage:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,7 +24,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
       - run: npm run tauri build -- --bundles appimage
-      - uses: actions/upload-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
-          name: Timetrack-AppImage
-          path: target/release/bundle/appimage/*.AppImage
+          tag_name: desktop-${{ github.run_number }}
+          name: Desktop ${{ github.run_number }}
+          make_latest: true
+          files: target/release/bundle/appimage/*.AppImage
