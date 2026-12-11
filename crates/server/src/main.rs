@@ -1,42 +1,27 @@
-//! Self-hosted sync server: stores the desktop snapshot, serves the phone web app and queues
-//! the commands sent from the phone until the desktop picks them up.
+//! Timetrack server: owns the database, the Azure DevOps access and the web UI.
+//! Desktop and phone are clients of the same bearer-token protected RPC endpoint.
 
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
+mod rpc;
+
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
-use timetrack_core::sync::{Command, Snapshot, SyncRequest, SyncResponse};
-
-#[derive(Serialize, Deserialize, Default)]
-struct Store {
-    snapshot: Snapshot,
-    pending: Vec<Command>,
-    next_id: i64,
-}
+use timetrack_core::db::Db;
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
 
 struct Inner {
     token: String,
-    path: PathBuf,
-    store: Mutex<Store>,
+    ctx: rpc::Ctx,
 }
 
 type Shared = Arc<Inner>;
-
-impl Inner {
-    fn persist(&self, store: &Store) {
-        let tmp = self.path.with_extension("tmp");
-        if let Ok(json) = serde_json::to_vec(store) {
-            if std::fs::write(&tmp, json).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.path);
-            }
-        }
-    }
-}
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     let mut diff = a.len() ^ b.len();
@@ -61,73 +46,41 @@ async fn authorize(st: &Shared, headers: &HeaderMap) -> Result<(), Response> {
     }
 }
 
-/// Desktop endpoint: replaces the snapshot, drops acknowledged commands, returns the queue.
-async fn sync(State(st): State<Shared>, headers: HeaderMap, Json(req): Json<SyncRequest>) -> Result<Json<SyncResponse>, Response> {
+/// `POST /api/rpc/<command>` with a JSON object of camelCase arguments; errors are plain text.
+async fn rpc_call(
+    State(st): State<Shared>,
+    headers: HeaderMap,
+    Path(cmd): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, Response> {
     authorize(&st, &headers).await?;
-    let mut store = st.store.lock().unwrap();
-    store.snapshot = req.snapshot;
-    store.pending.retain(|c| !req.ack.contains(&c.id));
-    st.persist(&store);
-    Ok(Json(SyncResponse { commands: store.pending.clone() }))
-}
-
-#[derive(Serialize)]
-struct View<'a> {
-    snapshot: &'a Snapshot,
-    pending: &'a [Command],
-}
-
-/// Phone endpoint: snapshot plus the commands the desktop has not applied yet.
-async fn snapshot(State(st): State<Shared>, headers: HeaderMap) -> Result<Response, Response> {
-    authorize(&st, &headers).await?;
-    let store = st.store.lock().unwrap();
-    Ok(Json(View { snapshot: &store.snapshot, pending: &store.pending }).into_response())
-}
-
-const MAX_PENDING: usize = 500;
-
-async fn command(State(st): State<Shared>, headers: HeaderMap, Json(mut cmd): Json<Command>) -> Result<Json<Command>, Response> {
-    authorize(&st, &headers).await?;
-    let mut store = st.store.lock().unwrap();
-    if store.pending.len() >= MAX_PENDING {
-        return Err(StatusCode::TOO_MANY_REQUESTS.into_response());
-    }
-    store.next_id += 1;
-    cmd.id = store.next_id;
-    store.pending.push(cmd.clone());
-    st.persist(&store);
-    Ok(Json(cmd))
-}
-
-async fn index() -> Html<&'static str> {
-    Html(include_str!("../web/index.html"))
-}
-
-async fn manifest() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "application/manifest+json")], include_str!("../web/manifest.webmanifest"))
+    let args = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let st2 = st.clone();
+    let out = tokio::task::spawn_blocking(move || rpc::dispatch(&st2.ctx, &cmd, &args))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    out.map(Json).map_err(|msg| (StatusCode::BAD_REQUEST, msg).into_response())
 }
 
 async fn health() -> &'static str {
     "ok"
 }
 
-fn app(state: Shared) -> Router {
+fn app(state: Shared, web: PathBuf) -> Router {
+    // The UI is a static bundle; every data access goes through the authenticated RPC route.
+    let ui = ServeDir::new(&web).fallback(ServeFile::new(web.join("index.html")));
     Router::new()
-        .route("/", get(index))
-        .route("/manifest.webmanifest", get(manifest))
         .route("/healthz", get(health))
-        .route("/api/sync", post(sync))
-        .route("/api/snapshot", get(snapshot))
-        .route("/api/commands", post(command))
-        .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
+        .route("/api/rpc/:cmd", post(rpc_call))
+        .fallback_service(ui)
+        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(Any)
+                .allow_methods([Method::POST])
+                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+        )
         .with_state(state)
-}
-
-fn load(path: &PathBuf) -> Store {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
 }
 
 #[tokio::main]
@@ -139,12 +92,13 @@ async fn main() {
     }
     let dir = PathBuf::from(std::env::var("TIMETRACK_DATA").unwrap_or_else(|_| "/data".into()));
     std::fs::create_dir_all(&dir).expect("cannot create data dir");
-    let path = dir.join("state.json");
+    let db = Db::open(&dir.join("timetrack.db")).expect("cannot open database");
+    let web = PathBuf::from(std::env::var("TIMETRACK_WEB").unwrap_or_else(|_| "/app/web".into()));
     let addr = std::env::var("TIMETRACK_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let state = Arc::new(Inner { token, store: Mutex::new(load(&path)), path });
+    let state = Arc::new(Inner { token, ctx: rpc::Ctx::new(db) });
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("cannot bind");
     println!("timetrack-server listening on {addr}");
-    axum::serve(listener, app(state)).await.unwrap();
+    axum::serve(listener, app(state, web)).await.unwrap();
 }
 
 #[cfg(test)]
@@ -154,44 +108,56 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
+    const TOKEN: &str = "secret-secret-secret";
+
     fn state() -> Shared {
-        let path = std::env::temp_dir().join(format!("tt-test-{}-{:?}.json", std::process::id(), std::thread::current().id()));
-        Arc::new(Inner { token: "secret-secret-secret".into(), path, store: Mutex::new(Store::default()) })
+        Arc::new(Inner { token: TOKEN.into(), ctx: rpc::Ctx::new(Db::open_in_memory().unwrap()) })
     }
 
-    fn req(method: &str, uri: &str, token: Option<&str>, body: &str) -> Request<Body> {
-        let mut b = Request::builder().method(method).uri(uri).header("content-type", "application/json");
+    fn call(st: &Shared, cmd: &str, token: Option<&str>, body: &str) -> impl std::future::Future<Output = Response> {
+        let mut b = Request::builder()
+            .method("POST")
+            .uri(format!("/api/rpc/{cmd}"))
+            .header("content-type", "application/json");
         if let Some(t) = token {
             b = b.header("authorization", format!("Bearer {t}"));
         }
-        b.body(Body::from(body.to_string())).unwrap()
+        let req = b.body(Body::from(body.to_string())).unwrap();
+        let router = app(st.clone(), std::env::temp_dir());
+        async move { router.oneshot(req).await.unwrap() }
+    }
+
+    async fn json(r: Response) -> Value {
+        serde_json::from_slice(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap()
     }
 
     #[tokio::test]
-    async fn rejects_bad_token() {
-        let res = app(state()).oneshot(req("GET", "/api/snapshot", Some("nope"), "")).await.unwrap();
-        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
-    async fn phone_command_reaches_desktop_once_acked() {
+    async fn rejects_missing_or_bad_token() {
         let st = state();
-        let tok = Some("secret-secret-secret");
-        let res = app(st.clone())
-            .oneshot(req("POST", "/api/commands", tok, r#"{"at":10,"kind":"add_todo","title":"x"}"#))
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(call(&st, "list_tasks", None, "{}").await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&st, "list_tasks", Some("nope"), "{}").await.status(), StatusCode::UNAUTHORIZED);
+    }
 
-        let sync_body = |ack: &str| format!(r#"{{"snapshot":{{"generated_at":1,"tasks":[],"current":null,"todos":[],"entries":[]}},"ack":{ack}}}"#);
-        let bytes = |r: Response| async { axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap() };
+    #[tokio::test]
+    async fn timer_roundtrip_with_camel_case_args() {
+        let st = state();
+        let t = json(call(&st, "add_local_task", Some(TOKEN), r#"{"title":"write"}"#).await).await;
+        let id = t["id"].as_i64().unwrap();
+        assert_eq!(call(&st, "start_task", Some(TOKEN), &format!(r#"{{"id":{id}}}"#)).await.status(), StatusCode::OK);
+        let cur = json(call(&st, "current", Some(TOKEN), "{}").await).await;
+        assert_eq!(cur["task"]["title"], "write");
+        let tray = json(call(&st, "tray_state", Some(TOKEN), "{}").await).await;
+        assert_eq!(tray["current"]["task"]["id"], id);
+        assert_eq!(call(&st, "stop_timer", Some(TOKEN), "").await.status(), StatusCode::OK);
+        assert!(json(call(&st, "current", Some(TOKEN), "{}").await).await.is_null());
+    }
 
-        let r = app(st.clone()).oneshot(req("POST", "/api/sync", tok, &sync_body("[]"))).await.unwrap();
-        let out: SyncResponse = serde_json::from_slice(&bytes(r).await).unwrap();
-        assert_eq!(out.commands.len(), 1);
-
-        let r = app(st.clone()).oneshot(req("POST", "/api/sync", tok, &sync_body("[1]"))).await.unwrap();
-        let out: SyncResponse = serde_json::from_slice(&bytes(r).await).unwrap();
-        assert!(out.commands.is_empty());
+    #[tokio::test]
+    async fn errors_are_plain_text_400() {
+        let st = state();
+        let r = call(&st, "nope", Some(TOKEN), "{}").await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let r = call(&st, "move_task", Some(TOKEN), r#"{"id":999,"newState":"Doing"}"#).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     }
 }

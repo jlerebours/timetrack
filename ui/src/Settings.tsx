@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Plug, X } from "lucide-react";
-import { api, Config, setTimezone } from "./api";
+import { api, Config, openExternal, setConnection, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "", sync_url: "", has_sync_token: false });
-  const [syncToken, setSyncToken] = useState("");
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "" });
   const [candidates, setCandidates] = useState<Member[]>([]);
   const team = parseMembers(cfg.team_members);
   const [pat, setPat] = useState("");
@@ -89,7 +87,7 @@ export function Settings() {
           <a
             href="#"
             onClick={(e) => (
-              e.preventDefault(), openUrl(`https://dev.azure.com/${cfg.org}/_usersSettings/tokens`)
+              e.preventDefault(), openExternal(`https://dev.azure.com/${cfg.org}/_usersSettings/tokens`)
             )}
           >
             Open the token page
@@ -100,7 +98,7 @@ export function Settings() {
         className="wide"
         type="password"
         value={pat}
-        placeholder={cfg.has_pat ? "stored in OS keyring — leave empty to keep" : "paste your token"}
+        placeholder={cfg.has_pat ? "stored on the server — leave empty to keep" : "paste your token"}
         onChange={(e) => setPat(e.target.value)}
       />
       <p>
@@ -167,7 +165,7 @@ export function Settings() {
         className="wide"
         type="password"
         value={ics}
-        placeholder={cfg.has_ics ? "stored in OS keyring" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
+        placeholder={cfg.has_ics ? "stored on the server" : "https://outlook.office365.com/owa/calendar/…/calendar.ics"}
         onChange={(e) => setIcs(e.target.value)}
       />
       <button onClick={() => test("ics", () => api.testIcs(ics || null))}>
@@ -199,38 +197,19 @@ export function Settings() {
         ))}
       </datalist>
 
-      <h3>8. Phone sync</h3>
+      <h3>8. Server</h3>
       <p className="hint">
-        URL of your Timetrack sync server and its shared token (kept in the OS keyring). The phone web app is served by
-        the same URL. Leave the URL empty to disable.
+        Your data, the Azure token and the calendar link live on the Timetrack server.
       </p>
-      <input
-        className="wide"
-        value={cfg.sync_url}
-        placeholder="https://timetrack.example.com"
-        onChange={(e) => setCfg({ ...cfg, sync_url: e.target.value })}
-      />
-      <input
-        className="wide"
-        type="password"
-        value={syncToken}
-        placeholder={cfg.has_sync_token ? "stored in OS keyring — leave empty to keep" : "server token"}
-        onChange={(e) => setSyncToken(e.target.value)}
-      />
       <p>
         <button
-          onClick={() =>
-            test("sync", async () => {
-              await api.saveSync(cfg.sync_url, syncToken || null);
-              setSyncToken("");
-              setCfg(await api.getConfig());
-              return api.testSync();
-            })
-          }
+          onClick={async () => {
+            await setConnection(null);
+            location.reload();
+          }}
         >
-          <Plug size={14} /> Save &amp; test sync
-        </button>{" "}
-        {result("sync")}
+          Disconnect
+        </button>
       </p>
 
       <p>
@@ -244,8 +223,6 @@ export function Settings() {
               await api.setTeamEpic(cfg.team_epic);
               await api.setTeamMembers(cfg.team_members);
               if (ics.trim()) await api.saveIcs(ics);
-              await api.saveSync(cfg.sync_url, syncToken || null);
-              setSyncToken("");
               setIcs("");
               setPat("");
               setCfg(await api.getConfig());

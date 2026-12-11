@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CalendarDays,
   Check,
@@ -21,7 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, currentSlot, fmt, Slot, StateDef, Task, todayStr } from "./api";
+import { api, currentSlot, fmt, isTauri, openExternal, Slot, StateDef, Task, todayStr } from "./api";
 import { DurationInput, parseDuration } from "./Duration";
 import { Planning } from "./Planning";
 import { Settings } from "./Settings";
@@ -43,7 +40,10 @@ export function Main() {
   const [tab, setTab] = useState<Tab>("board");
   const [newSignal, setNewSignal] = useState(0);
   useEffect(() => {
-    const un = listen("new-task", () => (setTab("board"), setNewSignal((n) => n + 1)));
+    if (!isTauri) return;
+    const un = import("@tauri-apps/api/event").then(({ listen }) =>
+      listen("new-task", () => (setTab("board"), setNewSignal((n) => n + 1))),
+    );
     return () => void un.then((f) => f());
   }, []);
   return (
@@ -110,7 +110,7 @@ const localCat: Record<string, string> = { "To Do": "Proposed", Doing: "InProgre
 const localFallback = (cat?: string) => Object.entries(localCat).find(([, c]) => c === cat)?.[0] ?? "To Do";
 
 function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
-  const w = getCurrentWindow();
+  const win = () => import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
   const cur = useCurrent();
   return (
     <header className="titlebar" data-tauri-drag-region>
@@ -120,7 +120,7 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
       <nav className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={t.id === tab ? "active" : ""} onClick={() => setTab(t.id)}>
-            {t.icon} {t.label}
+            {t.icon} <span className="tab-label">{t.label}</span>
           </button>
         ))}
       </nav>
@@ -130,15 +130,19 @@ function TitleBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <span className="dot" /> {fmt(cur.elapsed_seconds)}
         </span>
       )}
-      <button className="icon" title="Minimize" onClick={() => w.minimize()}>
-        <Minus size={15} />
-      </button>
-      <button className="icon" title="Maximize / restore" onClick={() => w.toggleMaximize()}>
-        <Square size={13} />
-      </button>
-      <button className="icon close" title="Quit" onClick={() => w.close()}>
-        <X size={15} />
-      </button>
+      {isTauri && (
+        <>
+          <button className="icon" title="Minimize" onClick={() => win().then((w) => w.minimize())}>
+            <Minus size={15} />
+          </button>
+          <button className="icon" title="Maximize / restore" onClick={() => win().then((w) => w.toggleMaximize())}>
+            <Square size={13} />
+          </button>
+          <button className="icon close" title="Quit" onClick={() => win().then((w) => w.close())}>
+            <X size={15} />
+          </button>
+        </>
+      )}
     </header>
   );
 }
@@ -366,7 +370,7 @@ function Board({ newSignal }: { newSignal: number }) {
                           className="idlink"
                           href={t.url ?? "#"}
                           title="Open in Azure DevOps"
-                          onClick={(e) => (e.preventDefault(), t.url && openUrl(t.url))}
+                          onClick={(e) => (e.preventDefault(), t.url && openExternal(t.url))}
                         >
                           #{t.azure_id} <ExternalLink size={10} />
                         </a>

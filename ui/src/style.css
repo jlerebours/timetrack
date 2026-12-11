@@ -218,3 +218,16 @@ textarea.notes { width: 100%; box-sizing: border-box; min-height: 110px; resize:
 .todo-list { list-style: none; margin: 8px 0; padding: 0; }
 .todo-list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--border, #333); }
 .todo-list li.done .grow { text-decoration: line-through; opacity: 0.5; }
+
+.login { display: flex; flex-direction: column; gap: 10px; max-width: 360px; margin: 15vh auto 0; padding: 16px; }
+.login .wide { width: 100%; box-sizing: border-box; }
+
+@media (max-width: 700px) {
+  .titlebar { flex-wrap: wrap; }
+  .tabs button { padding: 6px 10px; }
+  .tab-label { display: none; }
+  .column { min-width: 82vw; width: 82vw; }
+  .board { scroll-snap-type: x mandatory; }
+  .column { scroll-snap-align: center; }
+  input, select, textarea, button { font-size: 16px; }
+}
