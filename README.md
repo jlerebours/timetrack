@@ -46,6 +46,19 @@ Migration from the standalone version: copy the old `timetrack.db` (desktop app 
 `timetrack.db` before the first start, then re-enter the PAT and calendar link in Settings (they are now stored on
 the server, not in the OS keyring). The server has no offline mode: the clients need to reach it.
 
+### Prebuilt image (GitHub Actions)
+
+`.github/workflows/server-image.yml` builds the server image and pushes it to
+`ghcr.io/jlerebours/timetrack-server:latest` (also tagged with the commit SHA). The repo is private, so the package
+is too: log in once on the homelab with a GitHub PAT that has `read:packages`, then pull instead of building:
+
+```sh
+echo "$GH_PAT" | podman login ghcr.io -u jlerebours --password-stdin
+podman run -d --name timetrack-server --restart=always -p 8080:8080 -v timetrack-data:/data \
+  -e TIMETRACK_TOKEN=<token> ghcr.io/jlerebours/timetrack-server:latest
+# update: podman pull ghcr.io/jlerebours/timetrack-server:latest, then recreate the container
+```
+
 ### Desktop app (tray)
 
 The tray needs the native Tauri app. The GitHub Actions workflow `.github/workflows/desktop.yml` builds the AppImage
