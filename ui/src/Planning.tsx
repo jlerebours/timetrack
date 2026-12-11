@@ -273,7 +273,7 @@ export function Planning() {
           {plans.map((p) => (
             <div key={p.id} className={`slot-row planned ${p.task.source}`}>
               <span className="grow">
-                      {p.task.context && <div className="ctx">{p.task.context}</div>}
+                      {p.task.context && <div className="ctx" title={p.task.context}>{p.task.context}</div>}
                       {taskLabel(p.task)}
                     </span>
               <StateBadge task={p.task} defs={defs} />
@@ -320,7 +320,7 @@ export function Planning() {
                 {adding === sl.id && picked && (
                   <form className="inline plan-add" onSubmit={(ev) => logTime(ev, sl.id)}>
                     <span className="grow">
-                      {picked.context && <div className="ctx">{picked.context}</div>}
+                      {picked.context && <div className="ctx" title={picked.context}>{picked.context}</div>}
                       {taskLabel(picked)}
                     </span>
                     <DurationInput value={pickMin} onChange={setPickMin} />
@@ -349,7 +349,7 @@ export function Planning() {
                         onSubmit={(ev) => (ev.preventDefault(), saveEdit(e))}
                       >
                         <span className="grow">
-                      {e.task.context && <div className="ctx">{e.task.context}</div>}
+                      {e.task.context && <div className="ctx" title={e.task.context}>{e.task.context}</div>}
                       {taskLabel(e.task)}
                     </span>
                         <DurationInput value={editMin} onChange={setEditMin} />
@@ -363,7 +363,7 @@ export function Planning() {
                     ) : (
                       <>
                         <span className="grow">
-                      {e.task.context && <div className="ctx">{e.task.context}</div>}
+                      {e.task.context && <div className="ctx" title={e.task.context}>{e.task.context}</div>}
                       {taskLabel(e.task)}
                     </span>
                         <StateBadge task={e.task} defs={defs} />

@@ -158,6 +158,7 @@ textarea.wide { display: block; width: 100%; max-width: 520px; font: inherit; }
 .slot-row.meeting { background: #a7761433; border-left-color: #a77614; }
 .slot-row.planned { background: transparent; border: 1px dashed #ffffff44; }
 .slot-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slot-row .ctx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0; }
 .plan-add input[list] { flex: 1; }
 .team-filters { display: flex; gap: 8px; margin: 8px 0; }
 .team-filters input, .team-filters select { min-width: 0; }
