@@ -35,12 +35,20 @@ app is a thin window (+ tray) on it; the phone uses the same UI as a PWA with fu
 ```sh
 podman build -t timetrack-server -f crates/server/Containerfile .
 podman run -d --name timetrack-server -p 8080:8080 -v timetrack-data:/data \
-  -e TIMETRACK_TOKEN=$(openssl rand -hex 24) timetrack-server
+  -e OIDC_ISSUER=https://authentik.example.com/application/o/timetrack/ -e OIDC_CLIENT_ID=<client id> timetrack-server
 ```
 
-Put it behind your HTTPS reverse proxy: the token gives full access, including the stored PAT, never expose it over
-plain HTTP. Open the URL in the phone browser, enter the token, then “Add to home screen”. In the desktop app, enter
-the server URL and the token on first launch (stored in `connection.json` in the app data dir, mode 0600).
+Authentication is OIDC (tested with Authentik): the server only validates the provider's access tokens (RS256, issuer,
+audience, expiry) against its JWKS; it never sees a password. Create a **public** OAuth2 client (code + PKCE) with the
+scopes `openid profile email offline_access` and the redirect URIs `https://<server>/` (web/PWA) and
+`tauri://localhost/` (desktop). Restrict who may sign in with a policy on the provider's application: any user the
+provider lets in gets full access, including the stored PAT. A refresh token renews the short-lived access token in the
+background, so sessions are not interrupted.
+
+Put it behind your HTTPS reverse proxy, never expose it over plain HTTP. Open the URL in the phone browser, sign in,
+then "Add to home screen". In the desktop app, enter the server URL on first launch and sign in in the window; the tray
+receives the renewed access token from the window (stored in `connection.json`, mode 0600), so the app must stay
+running (the window hides to the tray).
 
 Migration from the standalone version: copy the old `timetrack.db` (desktop app data dir) to the data volume as
 `timetrack.db` before the first start, then re-enter the PAT and calendar link in Settings (they are now stored on
@@ -55,7 +63,7 @@ is too: log in once on the homelab with a GitHub PAT that has `read:packages`, t
 ```sh
 echo "$GH_PAT" | podman login ghcr.io -u jlerebours --password-stdin
 podman run -d --name timetrack-server --restart=always -p 8080:8080 -v timetrack-data:/data \
-  -e TIMETRACK_TOKEN=<token> ghcr.io/jlerebours/timetrack-server:latest
+  -e OIDC_ISSUER=<issuer> -e OIDC_CLIENT_ID=<client id> ghcr.io/jlerebours/timetrack-server:latest
 # update: podman pull ghcr.io/jlerebours/timetrack-server:latest, then recreate the container
 ```
 
