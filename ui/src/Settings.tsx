@@ -6,7 +6,8 @@ import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 export function Settings() {
-  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "" });
+  const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "", sync_url: "", has_sync_token: false });
+  const [syncToken, setSyncToken] = useState("");
   const [candidates, setCandidates] = useState<Member[]>([]);
   const team = parseMembers(cfg.team_members);
   const [pat, setPat] = useState("");
@@ -198,6 +199,40 @@ export function Settings() {
         ))}
       </datalist>
 
+      <h3>8. Phone sync</h3>
+      <p className="hint">
+        URL of your Timetrack sync server and its shared token (kept in the OS keyring). The phone web app is served by
+        the same URL. Leave the URL empty to disable.
+      </p>
+      <input
+        className="wide"
+        value={cfg.sync_url}
+        placeholder="https://timetrack.example.com"
+        onChange={(e) => setCfg({ ...cfg, sync_url: e.target.value })}
+      />
+      <input
+        className="wide"
+        type="password"
+        value={syncToken}
+        placeholder={cfg.has_sync_token ? "stored in OS keyring — leave empty to keep" : "server token"}
+        onChange={(e) => setSyncToken(e.target.value)}
+      />
+      <p>
+        <button
+          onClick={() =>
+            test("sync", async () => {
+              await api.saveSync(cfg.sync_url, syncToken || null);
+              setSyncToken("");
+              setCfg(await api.getConfig());
+              return api.testSync();
+            })
+          }
+        >
+          <Plug size={14} /> Save &amp; test sync
+        </button>{" "}
+        {result("sync")}
+      </p>
+
       <p>
         <button
           onClick={async () => {
@@ -209,6 +244,8 @@ export function Settings() {
               await api.setTeamEpic(cfg.team_epic);
               await api.setTeamMembers(cfg.team_members);
               if (ics.trim()) await api.saveIcs(ics);
+              await api.saveSync(cfg.sync_url, syncToken || null);
+              setSyncToken("");
               setIcs("");
               setPat("");
               setCfg(await api.getConfig());
