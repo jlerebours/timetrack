@@ -173,6 +173,7 @@ function Board({ newSignal }: { newSignal: number }) {
   const [pushAsk, setPushAsk] = useState<number | null>(null);
   const [estAsk, setEstAsk] = useState<{ id: number; value: string; moveTo?: string } | null>(null);
   const [hits, setHits] = useState<Task[]>([]);
+  const [activeCol, setActiveCol] = useState<string | null>(null);
   const cur = useCurrent();
 
   // Azure tickets matching the quick-add text, so they can be assigned to me.
@@ -329,11 +330,27 @@ function Board({ newSignal }: { newSignal: number }) {
         </button>
       </form>
       {msg && <p className="msg">{msg}</p>}
+      {(() => {
+        const cols = columnsOf(tasks, defs);
+        const shown = cols.find((c) => c.key === activeCol) ?? cols.find((c) => c.category === "InProgress") ?? cols[0];
+        return (
+          <>
+            <div className="col-tabs">
+              {cols.map((c) => (
+                <button
+                  key={c.key}
+                  className={`col-tab cat-${c.category ?? "Unknown"} ${c.key === shown?.key ? "on" : ""}`}
+                  onClick={() => setActiveCol(c.key)}
+                >
+                  {c.title} <small>{c.tasks.length}</small>
+                </button>
+              ))}
+            </div>
       <div className="board">
-        {columnsOf(tasks, defs).map((col) => (
+        {cols.map((col) => (
           <div
             key={col.key}
-            className={`column cat-${col.category ?? "Unknown"} ${over === col.key ? "over" : ""}`}
+            className={`column cat-${col.category ?? "Unknown"} ${over === col.key ? "over" : ""} ${col.key === shown?.key ? "active" : ""}`}
             onDragOver={(e) => (e.preventDefault(), setOver(col.key))}
             onDragLeave={() => setOver(null)}
             onDrop={(e) => {
@@ -471,6 +488,20 @@ function Board({ newSignal }: { newSignal: number }) {
                           <ListTodo size={14} />
                         </button>
                       )}
+                      <select
+                        className="move-select"
+                        disabled={busy}
+                        value=""
+                        title="Move to another column"
+                        onChange={(e) => e.target.value && move(t.id, e.target.value)}
+                      >
+                        <option value="">Move to…</option>
+                        {cols.filter((c) => c.key !== col.key).map((c) => (
+                          <option key={c.key} value={c.title}>
+                            {c.title}
+                          </option>
+                        ))}
+                      </select>
                       {t.source === "local" && !running && (
                         <button className="icon" title="Archive" onClick={() => run(() => api.archiveTask(t.id))}>
                           <X size={14} />
@@ -484,6 +515,9 @@ function Board({ newSignal }: { newSignal: number }) {
           </div>
         ))}
       </div>
+          </>
+        );
+      })()}
       {logging !== null && (
         <div className="overlay" onMouseDown={() => setLogging(null)}>
           <form
