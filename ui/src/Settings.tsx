@@ -1,8 +1,48 @@
 import { useEffect, useState } from "react";
 import { Plug, X } from "lucide-react";
-import { api, Config, openExternal, setConnection, setTimezone } from "./api";
+import { api, Config, getConnection, isTauri, openExternal, setConnection, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
+
+function Downloads() {
+  const [files, setFiles] = useState<string[]>([]);
+  useEffect(() => {
+    fetch("/downloads.json", { headers: { Authorization: `Bearer ${getConnection()?.token ?? ""}` } })
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setFiles)
+      .catch(() => {});
+  }, []);
+  if (isTauri || files.length === 0) return null;
+  return (
+    <>
+      <h3>Desktop app (tray)</h3>
+      <p className="hint">Download, make it executable (AppImage) and run it; enter this server URL and your token.</p>
+      <ul>
+        {files.map((f) => (
+          <li key={f}>
+            <a
+              href={`/downloads/${encodeURIComponent(f)}`}
+              onClick={async (e) => {
+                e.preventDefault();
+                const r = await fetch(`/downloads/${encodeURIComponent(f)}`, {
+                  headers: { Authorization: `Bearer ${getConnection()?.token ?? ""}` },
+                });
+                if (!r.ok) return;
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(await r.blob());
+                a.download = f;
+                a.click();
+                URL.revokeObjectURL(a.href);
+              }}
+            >
+              {f}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 export function Settings() {
   const [cfg, setCfg] = useState<Config>({ org: "", project: "", has_pat: false, closed_days: 7, team_epic: "DevOps", team_members: "", has_ics: false, timezone: "" });
@@ -196,6 +236,8 @@ export function Settings() {
           <option key={z} value={z} />
         ))}
       </datalist>
+
+      <Downloads />
 
       <h3>8. Server</h3>
       <p className="hint">

@@ -1,0 +1,28 @@
+name: Desktop AppImage
+
+on:
+  push:
+    branches: [sync-server, main, master]
+    paths: [src-tauri/**, ui/**, package.json, Cargo.toml, Cargo.lock]
+  workflow_dispatch:
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - run: npm ci
+      - run: npm run tauri build -- --bundles appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Timetrack-AppImage
+          path: target/release/bundle/appimage/*.AppImage
