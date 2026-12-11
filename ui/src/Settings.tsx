@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plug, X } from "lucide-react";
-import { api, Config, openExternal, setConnection, setTimezone } from "./api";
+import { api, Config, isTauri, openExternal, setConnection, setTimezone } from "./api";
 import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
