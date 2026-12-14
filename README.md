@@ -41,7 +41,7 @@ podman run -d --name timetrack-server -p 8080:8080 -v timetrack-data:/data \
 Authentication is OIDC (tested with Authentik): the server only validates the provider's access tokens (RS256, issuer,
 audience, expiry) against its JWKS; it never sees a password. Create a **public** OAuth2 client (code + PKCE) with the
 scopes `openid profile email offline_access` and the redirect URIs `https://<server>/` (web/PWA) and
-`tauri://localhost/` (desktop). Restrict who may sign in with a policy on the provider's application: any user the
+`http://localhost:14201/` (desktop; the app serves its UI there because providers reject `tauri://` redirects). Restrict who may sign in with a policy on the provider's application: any user the
 provider lets in gets full access, including the stored PAT. A refresh token renews the short-lived access token in the
 background, so sessions are not interrupted.
 

@@ -170,10 +170,15 @@ fn act(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
     });
 }
 
+const LOCAL_PORT: u16 = 14201;
+
 static POKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
     tauri::Builder::default()
+        // OIDC providers refuse custom schemes such as tauri://localhost as redirect URIs, so release
+        // builds serve the UI from http://localhost:PORT (register `http://localhost:14201/` as redirect URI).
+        .plugin(tauri_plugin_localhost::Builder::new(LOCAL_PORT).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -183,6 +188,18 @@ fn main() {
             let file = dir.join("connection.json");
             let conn = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             app.manage(AppState { conn: Mutex::new(conn), file, paused: Mutex::new(None) });
+
+            let url = if cfg!(debug_assertions) {
+                tauri::WebviewUrl::App("index.html".into())
+            } else {
+                tauri::WebviewUrl::External(format!("http://localhost:{LOCAL_PORT}/").parse().unwrap())
+            };
+            tauri::WebviewWindowBuilder::new(app, "main", url)
+                .title("Timetrack")
+                .inner_size(1000.0, 680.0)
+                .decorations(false)
+                .disable_drag_drop_handler()
+                .build()?;
 
             if let Some(icon) = app.default_window_icon() {
                 for (_, w) in app.webview_windows() {
