@@ -1,6 +1,8 @@
 //! Timetrack server: owns the database, the Azure DevOps access and the web UI.
-//! Desktop and phone are clients of the same bearer-token protected RPC endpoint.
+//! Desktop and phone are clients of the same RPC endpoint, protected by OIDC access tokens
+//! (Authentik, public client with PKCE): the server only validates tokens, it never sees a password.
 
+mod auth;
 mod rpc;
 
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -17,33 +19,36 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 struct Inner {
-    token: String,
+    oidc: auth::Oidc,
     ctx: rpc::Ctx,
 }
 
 type Shared = Arc<Inner>;
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let mut diff = a.len() ^ b.len();
-    for i in 0..a.len().max(b.len()) {
-        diff |= (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0)) as usize;
-    }
-    diff == 0
-}
-
-/// Checks the bearer token; a wrong one costs a second to slow down guessing.
+/// Checks the OIDC access token; a rejected one costs a second to slow down guessing.
 async fn authorize(st: &Shared, headers: &HeaderMap) -> Result<(), Response> {
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    if constant_time_eq(given.as_bytes(), st.token.as_bytes()) {
-        Ok(())
-    } else {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        Err(StatusCode::UNAUTHORIZED.into_response())
+        .unwrap_or("")
+        .to_string();
+    let st2 = st.clone();
+    let ok = tokio::task::spawn_blocking(move || st2.oidc.verify(&given))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    match ok {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Err(StatusCode::UNAUTHORIZED.into_response())
+        }
     }
+}
+
+/// Public: tells a client which OIDC provider and client id to use.
+async fn auth_config(State(st): State<Shared>) -> Json<Value> {
+    Json(serde_json::json!({ "issuer": st.oidc.issuer, "clientId": st.oidc.client_id }))
 }
 
 /// `POST /api/rpc/<command>` with a JSON object of camelCase arguments; errors are plain text.
@@ -71,13 +76,14 @@ fn app(state: Shared, web: PathBuf) -> Router {
     let ui = ServeDir::new(&web).fallback(ServeFile::new(web.join("index.html")));
     Router::new()
         .route("/healthz", get(health))
+        .route("/api/auth/config", get(auth_config))
         .route("/api/rpc/:cmd", post(rpc_call))
         .fallback_service(ui)
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)
-                .allow_methods([Method::POST])
+                .allow_methods([Method::GET, Method::POST])
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
         )
         .with_state(state)
@@ -85,9 +91,10 @@ fn app(state: Shared, web: PathBuf) -> Router {
 
 #[tokio::main]
 async fn main() {
-    let token = std::env::var("TIMETRACK_TOKEN").unwrap_or_default();
-    if token.len() < 16 {
-        eprintln!("TIMETRACK_TOKEN must be set to a secret of at least 16 characters (e.g. `openssl rand -hex 24`)");
+    let issuer = std::env::var("OIDC_ISSUER").unwrap_or_default();
+    let client_id = std::env::var("OIDC_CLIENT_ID").unwrap_or_default();
+    if !issuer.starts_with("https://") || client_id.is_empty() {
+        eprintln!("OIDC_ISSUER (https URL of the provider, e.g. https://authentik.example.com/application/o/timetrack/) and OIDC_CLIENT_ID must be set");
         std::process::exit(1);
     }
     let dir = PathBuf::from(std::env::var("TIMETRACK_DATA").unwrap_or_else(|_| "/data".into()));
@@ -95,7 +102,7 @@ async fn main() {
     let db = Db::open(&dir.join("timetrack.db")).expect("cannot open database");
     let web = PathBuf::from(std::env::var("TIMETRACK_WEB").unwrap_or_else(|_| "/app/web".into()));
     let addr = std::env::var("TIMETRACK_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let state = Arc::new(Inner { token, ctx: rpc::Ctx::new(db) });
+    let state = Arc::new(Inner { oidc: auth::Oidc::new(&issuer, &client_id), ctx: rpc::Ctx::new(db) });
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("cannot bind");
     println!("timetrack-server listening on {addr}");
     axum::serve(listener, app(state, web)).await.unwrap();
@@ -108,10 +115,34 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
-    const TOKEN: &str = "secret-secret-secret";
+    use jsonwebtoken::{encode, Algorithm, DecodingKey, EncodingKey, Header};
+
+    const ISS: &str = "https://idp.test/application/o/timetrack/";
+    const AUD: &str = "client-123";
+    const KID: &str = "k1";
+    const PEM: &[u8] = include_bytes!("test_key.pem");
+    // Public half of test_key.pem.
+    const N: &str = "tPNdW14cyqiZZYKUXYOhL6XIjk6RUnNzF5as4a7lMPuS1cZChakeWEoOVrbdePgOtH-U0Hj4MkUa2T2BvQdGNmbJhH7-Gt05tw73ez69dcG-tPObtJ5O8s193nroVqwLcyWSfn8yCpCgXxBh_gX10hOaYq53qc1e0yJYIcwmtd_OiIWIiKYPRDs-N8rbE_8PEcybs9LhUzqXwtaIpcAOVULsvbDjZzy5d6kdNTtPd5OZ6LgTSm_dFsuOvHXGzR0wi_SIBRpGgkumyzwZcmZwJnSLkcQiL3EffmBEkk2pmGKgjvWBUufA_AOA0ir3tPrJ_fXhSwNdw_ywG2RK3rT2bQ";
 
     fn state() -> Shared {
-        Arc::new(Inner { token: TOKEN.into(), ctx: rpc::Ctx::new(Db::open_in_memory().unwrap()) })
+        let mut keys = std::collections::HashMap::new();
+        keys.insert(KID.to_string(), DecodingKey::from_rsa_components(N, "AQAB").unwrap());
+        Arc::new(Inner { oidc: auth::Oidc::with_keys(ISS, AUD, keys), ctx: rpc::Ctx::new(Db::open_in_memory().unwrap()) })
+    }
+
+    fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    }
+
+    fn mint(iss: &str, aud: &str, exp_in: i64, kid: &str) -> String {
+        let mut h = Header::new(Algorithm::RS256);
+        h.kid = Some(kid.into());
+        let claims = serde_json::json!({ "iss": iss, "aud": aud, "sub": "u1", "exp": now() as i64 + exp_in });
+        encode(&h, &claims, &EncodingKey::from_rsa_pem(PEM).unwrap()).unwrap()
+    }
+
+    fn good() -> String {
+        mint(ISS, AUD, 600, KID)
     }
 
     fn call(st: &Shared, cmd: &str, token: Option<&str>, body: &str) -> impl std::future::Future<Output = Response> {
@@ -136,28 +167,44 @@ mod tests {
         let st = state();
         assert_eq!(call(&st, "list_tasks", None, "{}").await.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(call(&st, "list_tasks", Some("nope"), "{}").await.status(), StatusCode::UNAUTHORIZED);
+        // Valid signature but wrong issuer, audience, expired, or unknown key id.
+        for t in [mint("https://evil/", AUD, 600, KID), mint(ISS, "other", 600, KID), mint(ISS, AUD, -600, KID), mint(ISS, AUD, 600, "k2")] {
+            assert_eq!(call(&st, "list_tasks", Some(t.as_str()), "{}").await.status(), StatusCode::UNAUTHORIZED);
+        }
+    }
+
+    #[tokio::test]
+    async fn accepts_valid_token_and_serves_public_config() {
+        let st = state();
+        assert_eq!(call(&st, "list_tasks", Some(good().as_str()), "{}").await.status(), StatusCode::OK);
+        let req = Request::builder().uri("/api/auth/config").body(Body::empty()).unwrap();
+        let r = app(st.clone(), std::env::temp_dir()).oneshot(req).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let v = json(r).await;
+        assert_eq!(v["issuer"], ISS);
+        assert_eq!(v["clientId"], AUD);
     }
 
     #[tokio::test]
     async fn timer_roundtrip_with_camel_case_args() {
         let st = state();
-        let t = json(call(&st, "add_local_task", Some(TOKEN), r#"{"title":"write"}"#).await).await;
+        let t = json(call(&st, "add_local_task", Some(good().as_str()), r#"{"title":"write"}"#).await).await;
         let id = t["id"].as_i64().unwrap();
-        assert_eq!(call(&st, "start_task", Some(TOKEN), &format!(r#"{{"id":{id}}}"#)).await.status(), StatusCode::OK);
-        let cur = json(call(&st, "current", Some(TOKEN), "{}").await).await;
+        assert_eq!(call(&st, "start_task", Some(good().as_str()), &format!(r#"{{"id":{id}}}"#)).await.status(), StatusCode::OK);
+        let cur = json(call(&st, "current", Some(good().as_str()), "{}").await).await;
         assert_eq!(cur["task"]["title"], "write");
-        let tray = json(call(&st, "tray_state", Some(TOKEN), "{}").await).await;
+        let tray = json(call(&st, "tray_state", Some(good().as_str()), "{}").await).await;
         assert_eq!(tray["current"]["task"]["id"], id);
-        assert_eq!(call(&st, "stop_timer", Some(TOKEN), "").await.status(), StatusCode::OK);
-        assert!(json(call(&st, "current", Some(TOKEN), "{}").await).await.is_null());
+        assert_eq!(call(&st, "stop_timer", Some(good().as_str()), "").await.status(), StatusCode::OK);
+        assert!(json(call(&st, "current", Some(good().as_str()), "{}").await).await.is_null());
     }
 
     #[tokio::test]
     async fn errors_are_plain_text_400() {
         let st = state();
-        let r = call(&st, "nope", Some(TOKEN), "{}").await;
+        let r = call(&st, "nope", Some(good().as_str()), "{}").await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
-        let r = call(&st, "move_task", Some(TOKEN), r#"{"id":999,"newState":"Doing"}"#).await;
+        let r = call(&st, "move_task", Some(good().as_str()), r#"{"id":999,"newState":"Doing"}"#).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     }
 }
