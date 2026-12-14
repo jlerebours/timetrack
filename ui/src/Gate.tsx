@@ -12,16 +12,27 @@ export function Gate() {
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    const saved = getConnection();
-    if (!saved) return setPhase("login");
-    // Re-announce to the shell so the tray keeps working after restarts.
-    setConnection(saved)
-      .then(() => loadTimezone())
-      .then(() => setPhase("ready"))
-      .catch((e) => {
-        setErr(String(e instanceof Error ? e.message : e));
-        setPhase("login");
-      });
+    (async () => {
+      let saved = getConnection();
+      // The webview storage can be wiped (AppImage updates); the shell keeps its own copy.
+      if (!saved && isTauri) {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const c = await invoke<{ url: string; token: string }>("get_connection").catch(() => null);
+        if (c?.url && c.token) {
+          localStorage.setItem("timetrack-connection", JSON.stringify(c));
+          saved = c;
+        }
+      }
+      if (!saved) return setPhase("login");
+      // Re-announce to the shell so the tray keeps working after restarts.
+      await setConnection(saved)
+        .then(() => loadTimezone())
+        .then(() => setPhase("ready"))
+        .catch((e) => {
+          setErr(String(e instanceof Error ? e.message : e));
+          setPhase("login");
+        });
+    })();
   }, []);
 
   const connect = async () => {

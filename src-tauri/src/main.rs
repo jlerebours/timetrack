@@ -36,6 +36,11 @@ fn set_connection(state: State<AppState>, url: String, token: String) -> Result<
     Ok(())
 }
 
+#[tauri::command]
+fn get_connection(state: State<AppState>) -> Connection {
+    state.conn.lock().map(|c| c.clone()).unwrap_or_default()
+}
+
 fn rpc(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, String> {
     let conn = app.state::<AppState>().conn.lock().map_err(|e| e.to_string())?.clone();
     if conn.url.is_empty() || conn.token.is_empty() {
@@ -263,7 +268,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![set_connection])
+        .invoke_handler(tauri::generate_handler![set_connection, get_connection])
         .run(tauri::generate_context!())
         .expect("error while running Timetrack");
 }
