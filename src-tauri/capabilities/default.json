@@ -17,7 +17,9 @@
     "core:window:allow-start-resize-dragging",
     "opener:default",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "allow-set-connection",
+    "allow-get-connection"
   ],
   "remote": {
     "urls": [
