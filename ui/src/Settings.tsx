@@ -5,14 +5,17 @@ import { Member, parseMembers, PersonPicker, serializeMembers } from "./people";
 import { parseAzureUrl } from "./azureUrl";
 
 function Downloads() {
-  if (isTauri) return null;
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    if (isTauri) import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion).catch(() => {});
+  }, []);
+  if (isTauri) return <p className="hint">Timetrack desktop v{version}</p>;
   const url = "https://github.com/jlerebours/timetrack/releases/latest";
   return (
     <>
       <h3>Desktop app (tray)</h3>
       <p className="hint">
-        Download the latest AppImage from GitHub (private repo: you must be signed in), make it executable and run it;
-        enter this server URL and your token.
+        Download the latest AppImage from GitHub, make it executable and run it; enter this server URL and your token.
       </p>
       <p>
         <a href={url} onClick={(e) => (e.preventDefault(), openExternal(url))}>Latest desktop release</a>

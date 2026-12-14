@@ -10,6 +10,10 @@ export function Gate() {
   const [url, setUrl] = useState(localStorage.getItem("timetrack-last-url") ?? "");
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    if (isTauri) import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion).catch(() => {});
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -71,6 +75,7 @@ export function Gate() {
       />
       <button onClick={connect}>Connect</button>
       {err && <p className="msg">{err}</p>}
+      <p className="muted">{version && `v${version}`}</p>
     </div>
   );
 }
