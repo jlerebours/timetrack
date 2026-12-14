@@ -10,17 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Timetrack",
-        "url": "index.html",
-        "width": 1000,
-        "height": 680,
-        "decorations": false,
-        "dragDropEnabled": false
-      }
-    ],
+    "windows": [],
     "security": { "csp": null }
   },
   "bundle": {
